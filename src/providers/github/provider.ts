@@ -1,9 +1,9 @@
-import { addAccount, removeAccount, setLogin, setStatus } from '../../core/config.js';
+import { addAccount, removeAccount, setLogin, setStatus, type Config } from '../../core/config.js';
 import type { Provider } from '../../core/provider.js';
 import { secretKey } from '../../core/secrets.js';
 import { githubClientIdRo, githubClientIdRw } from './app.js';
 import { fetchLogin, pollForToken, refreshToken, requestDeviceCode, verifyToken } from './auth.js';
-import { ensureGithubBinary } from './binary.js';
+import { ensureGithubBinary, GITHUB_MCP_VERSION } from './binary.js';
 
 export interface GithubDeps {
   fetch?: typeof fetch;
@@ -15,6 +15,7 @@ class Superseded extends Error {}
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 const DEFAULT_TOOLSETS = ['repos', 'issues', 'pull_requests', 'users'];
+const toolsetsOf = (cfg: Config) => cfg.services.github?.toolsets ?? DEFAULT_TOOLSETS;
 
 export function createGithubProvider(deps: GithubDeps = {}): Provider {
   const f = deps.fetch ?? fetch;
@@ -25,8 +26,10 @@ export function createGithubProvider(deps: GithubDeps = {}): Provider {
     id: 'github',
     displayName: 'GitHub',
 
+    cacheKey: (cfg) => `${GITHUB_MCP_VERSION}|${toolsetsOf(cfg).join(',')}`,
+
     async childSpec(account, secret, cfg) {
-      const toolsets = cfg.services.github?.toolsets ?? DEFAULT_TOOLSETS;
+      const toolsets = toolsetsOf(cfg);
       return {
         command: await ensureBinary(),
         args: ['stdio', ...(account.readOnly ? ['--read-only'] : []), '--toolsets', toolsets.join(',')],

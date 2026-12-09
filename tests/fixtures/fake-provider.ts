@@ -11,9 +11,11 @@ export function fakeProvider(opts: {
   verify?: (s: StoredSecret) => Promise<boolean>;
   /** Tokens que começam com este prefixo fazem o filho responder "401 Bad credentials". */
   failAuthPrefix?: string;
+  cacheKey?: () => string;
 } = {}): Provider {
   return {
     id: 'fake',
+    ...(opts.cacheKey ? { cacheKey: opts.cacheKey } : {}),
     ...(opts.refresh ? { refresh: opts.refresh } : {}),
     ...(opts.verify ? { verify: opts.verify } : {}),
     displayName: 'Fake',

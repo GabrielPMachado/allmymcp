@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -199,6 +199,35 @@ describe('createServer', () => {
     expect(existsSync(file)).toBe(true);
     await call('allmymcp_remove', { service: 'fake', alias: 'pessoal' });
     expect(existsSync(file)).toBe(false);
+  });
+});
+
+describe('tools cache key (M1)', () => {
+  const seedCache = async (version: string) => {
+    await names(); // the initial load deletes the cache while there are no accounts
+    await mkdir(cacheDir(), { recursive: true });
+    const stale = { name: 'stale_tool', inputSchema: { type: 'object', properties: {} } };
+    await writeFile(join(cacheDir(), 'fake-tools.json'), JSON.stringify({ version, builtFromReadOnly: false, tools: [stale] }));
+  };
+  const addOnDisk = async () => {
+    await store.set(secretKey('fake', 'ext'), { kind: 'pat', accessToken: 'tok-ext' });
+    await saveConfig(addAccount(await loadConfig(), { service: 'fake', alias: 'ext', readOnly: false, login: 'ext' }));
+  };
+
+  it('a cache built for another provider cacheKey is rebuilt', async () => {
+    await shutdown();
+    await boot(fakeProvider({ cacheKey: () => '2.3.0|repos' }));
+    await seedCache('2.2.0|repos');
+    await addOnDisk();
+    expect(await names()).toEqual([...MGMT, 'fake_create_issue', 'fake_get_me']);
+  });
+
+  it('a cache with the same cacheKey is reused', async () => {
+    await shutdown();
+    await boot(fakeProvider({ cacheKey: () => '2.3.0|repos' }));
+    await seedCache('2.3.0|repos');
+    await addOnDisk();
+    expect(await names()).toEqual([...MGMT, 'fake_stale_tool']);
   });
 });
 

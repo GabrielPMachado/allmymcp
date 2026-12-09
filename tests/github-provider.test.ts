@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createGithubProvider } from '../src/providers/github/provider.js';
+import { GITHUB_MCP_VERSION } from '../src/providers/github/binary.js';
 import { allProviders } from '../src/providers/index.js';
 import { removeAccount, setLogin, setStatus, type Account, type Config } from '../src/core/config.js';
 import { secretKey, type SecretStore, type StoredSecret } from '../src/core/secrets.js';
@@ -245,6 +246,12 @@ describe('github provider', () => {
     await p.connect('x', false, ctxFor(cfg, store, true, failures));
     await until(() => failures.length > 0);
     expect(failures).toEqual(['a conta "x" é de @someone-else, mas o login autorizado foi @octocat; nada foi alterado.']);
+  });
+
+  it('cacheKey combines the binary version and the toolsets', () => {
+    const p = createGithubProvider();
+    expect(p.cacheKey!(empty())).toBe(`${GITHUB_MCP_VERSION}|repos,issues,pull_requests,users`);
+    expect(p.cacheKey!({ ...empty(), services: { github: { toolsets: ['repos'] } } })).toBe(`${GITHUB_MCP_VERSION}|repos`);
   });
 
   it('exposes verify (GET /user)', async () => {

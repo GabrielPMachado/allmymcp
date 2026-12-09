@@ -48,21 +48,26 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
 
   const cachePath = (service: string) => join(cacheDir(), `${service}-tools.json`);
 
-  interface ToolsCache { builtFromReadOnly: boolean; tools: Tool[] }
+  // version = Provider.cacheKey (versão do binário, toolsets...): mudou, o cache é refeito.
+  interface ToolsCache { version: string; builtFromReadOnly: boolean; tools: Tool[] }
 
-  async function serviceTools(service: string): Promise<Tool[]> {
+  async function serviceTools(p: Provider): Promise<Tool[]> {
+    const service = p.id;
+    const version = p.cacheKey?.(cfg) ?? '';
     const active = getAccounts(cfg, service).filter((a) => a.status !== 'pending');
     const writable = active.filter((a) => !a.readOnly);
     try {
       const cached = JSON.parse(await readFile(cachePath(service), 'utf8')) as Partial<ToolsCache>;
-      if (Array.isArray(cached.tools) && !(cached.builtFromReadOnly && writable.length > 0)) return cached.tools;
+      if (cached.version === version && Array.isArray(cached.tools) && !(cached.builtFromReadOnly && writable.length > 0)) {
+        return cached.tools;
+      }
     } catch { /* sem cache ou cache inválido */ }
     const def = cfg.defaults[service];
     const pick = (list: typeof active) => list.find((a) => a.alias === def) ?? [...list].sort((a, b) => a.alias.localeCompare(b.alias))[0];
     const account = (writable.length ? pick(writable) : pick(active))!;
     const tools = (await pool.get(service, account.alias)).tools();
     await mkdir(cacheDir(), { recursive: true, mode: 0o700 });
-    const entry: ToolsCache = { builtFromReadOnly: account.readOnly, tools };
+    const entry: ToolsCache = { version, builtFromReadOnly: account.readOnly, tools };
     await writeFile(cachePath(service), JSON.stringify(entry), 'utf8');
     return tools;
   }
@@ -74,7 +79,7 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
       const active = getAccounts(cfg, p.id).filter((a) => a.status !== 'pending');
       if (active.length === 0) continue;
       try {
-        const tools = await serviceTools(p.id);
+        const tools = await serviceTools(p);
         const byAccount = new Map(active.map((a) => [a.alias, tools]));
         out.push(...buildCatalog(p.id, byAccount, cfg.accounts, cfg.defaults[p.id]));
       } catch (e) {
