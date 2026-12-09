@@ -92,7 +92,7 @@ export async function callManagementTool(
       }
       validateAlias(alias);
       const existing = getAccounts(deps.getConfig(), service).find((a) => a.alias === alias);
-      if (existing && existing.status !== 'needs_reconnect') {
+      if (existing && existing.status !== 'needs_reconnect' && existing.status !== 'pending') {
         return text(`Já existe uma conta "${alias}" em ${service}.`, true);
       }
       const start = await provider.connect(alias, existing ? existing.readOnly : args.read_only === true, {

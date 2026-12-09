@@ -10,6 +10,7 @@ import { createSecretStore, defaultKeychain, secretKey, type SecretStore } from 
 import type { Provider } from '../src/core/provider.js';
 import { cacheDir } from '../src/core/paths.js';
 import { existsSync } from 'node:fs';
+import { addAccount } from '../src/core/config.js';
 import { fakeProvider } from './fixtures/fake-provider.js';
 
 const MGMT = ['allmymcp_connect', 'allmymcp_list_accounts', 'allmymcp_remove', 'allmymcp_set_default'];
@@ -143,6 +144,27 @@ describe('createServer', () => {
     expect(r.isError).toBe(false);
     expect((await call('allmymcp_list_accounts')).text).toBe('fake · pessoal (padrão) · escrita · ok · @pessoal');
     expect((await call('fake_get_me')).text).toContain('by tok2-pessoal');
+  });
+
+  it('treats an existing pending alias as a reconnect and keeps its stored readOnly', async () => {
+    await shutdown();
+    const seen: { readOnly: boolean; reconnect: boolean }[] = [];
+    const base = fakeProvider();
+    await boot({
+      ...base,
+      async connect(alias, readOnly, ctx) {
+        seen.push({ readOnly, reconnect: ctx.reconnect });
+        if (!ctx.reconnect) {
+          await ctx.update((c) => addAccount(c, { service: 'fake', alias, readOnly, status: 'pending' }));
+          return { message: 'pendente' };
+        }
+        return base.connect(alias, readOnly, ctx);
+      },
+    });
+    expect((await connect('lenta', { read_only: true })).isError).toBe(false);
+    const r = await connect('lenta', { read_only: false });
+    expect(r.isError).toBe(false);
+    expect(seen).toEqual([{ readOnly: true, reconnect: false }, { readOnly: true, reconnect: true }]);
   });
 
   it('deduplicates concurrent refreshes of the same account', async () => {

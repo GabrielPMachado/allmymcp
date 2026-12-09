@@ -130,3 +130,13 @@ export function setStatus(c: Config, service: string, alias: string, s: AccountS
     accounts: c.accounts.map((x) => (x.service === service && x.alias === alias ? { ...x, status: s } : x)),
   };
 }
+
+export function setLogin(c: Config, service: string, alias: string, login: string): Config {
+  if (!c.accounts.some((x) => x.service === service && x.alias === alias)) {
+    throw new ConfigError(`Conta "${alias}" não encontrada em ${service}.`);
+  }
+  return {
+    ...c,
+    accounts: c.accounts.map((x) => (x.service === service && x.alias === alias ? { ...x, login } : x)),
+  };
+}

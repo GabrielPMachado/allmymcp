@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   loadConfig, saveConfig, addAccount, removeAccount, setDefault,
-  getAccounts, setStatus, ConfigError, type Config,
+  getAccounts, setStatus, setLogin, ConfigError, type Config,
 } from '../src/core/config.js';
 
 const empty = (): Config => ({ version: 1, allowFileSecrets: false, defaults: {}, accounts: [], services: {} });
@@ -70,5 +70,14 @@ describe('config', () => {
     c.services.github = { toolsets: ['repos'] };
     await saveConfig(c);
     expect(await loadConfig()).toEqual(c);
+  });
+});
+
+describe('setLogin', () => {
+  it('sets the login of one account and throws for an unknown one', () => {
+    let c = addAccount(empty(), { service: 'github', alias: 'a', readOnly: false });
+    c = setLogin(c, 'github', 'a', 'octocat');
+    expect(c.accounts[0].login).toBe('octocat');
+    expect(() => setLogin(c, 'github', 'zz', 'x')).toThrow(ConfigError);
   });
 });
