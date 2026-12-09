@@ -151,7 +151,7 @@ CLI (também usada pelos devs): `allmymcp add <service>`, `allmymcp list`, `allm
 
 - **v0.1 — Base + GitHub:** Router, cofre, config, ferramentas de gerenciamento, provider `proxy-stdio`, GitHub com device flow e PAT, só leitura, conta padrão, CLI, plugin com skill, `.mcpb`, README em pt-BR e en.
   *Decisão do Demonity:* para leigos, na v0.1 basta o login por código (device flow) feito pelo chat. Colar token manual (PAT) fica **só pela CLI** no terminal. A página local para colar tokens fica para uma versão futura.
-- **v0.2:** Supabase (`proxy-stdio`) e Vercel/Notion (`proxy-remote`, se 5.1 se confirmar).
+- **v0.2:** **painel local no navegador** (`allmymcp ui`, em `localhost`) para ver e gerenciar as contas (status, padrão, só leitura, conectar e remover), com o campo seguro para colar tokens manuais (*decisão do Claude, delegada pelo Demonity em 2026-12-09*); cartões interativos no chat (MCP Apps) ficam como extra posterior. Também na v0.2: Supabase (`proxy-stdio`) e Vercel/Notion (`proxy-remote`, se 5.1 se confirmar).
 - **v0.3:** Google (Gmail e Calendar, `native`), com o assistente de setup.
 - **Depois:** Discord e Slack (propostas do Claude, a confirmar), Stripe, configuração de `git push` por conta e uma página visual para gerenciar contas.
 
