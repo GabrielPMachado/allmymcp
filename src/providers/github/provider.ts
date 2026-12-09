@@ -38,7 +38,7 @@ export function createGithubProvider(deps: GithubDeps = {}): Provider {
       const clientId = readOnly ? githubClientIdRo() : githubClientIdRw();
       if (!clientId) {
         return {
-          message: `O login por código do GitHub ainda não está configurado nesta instalação. Use no terminal: allmymcp add github ${alias} --pat`,
+          message: `O login por código do GitHub ainda não está configurado nesta instalação. Use no terminal: npx -y allmymcp add github ${alias} --pat`,
         };
       }
       const code = await requestDeviceCode(clientId, f);

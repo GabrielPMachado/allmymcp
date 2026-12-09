@@ -73,7 +73,7 @@ describe('github provider', () => {
     const p = createGithubProvider({ fetch: scripted([]), sleep: async () => {} });
     const r = await p.connect('pessoal', false, ctxFor(cfg, store));
     expect(r.message).toBe(
-      'O login por código do GitHub ainda não está configurado nesta instalação. Use no terminal: allmymcp add github pessoal --pat',
+      'O login por código do GitHub ainda não está configurado nesta instalação. Use no terminal: npx -y allmymcp add github pessoal --pat',
     );
     expect(cfg.c.accounts).toEqual([]);
   });

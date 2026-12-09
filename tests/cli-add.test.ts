@@ -87,7 +87,7 @@ describe('checkSecret (doctor)', () => {
   });
   it('expired refresh token is a failure', async () => {
     const r = await checkSecret({ ...app, refreshExpiresAt: now - 1 }, 'github/a', 'a', never, now);
-    expect(r).toEqual({ ok: false, text: 'github/a: autorização expirada; reconecte com allmymcp add github a' });
+    expect(r).toEqual({ ok: false, text: 'github/a: autorização expirada; reconecte com npx -y allmymcp add github a' });
   });
   it('valid token goes through fetchLogin', async () => {
     const r = await checkSecret({ ...app, expiresAt: now + 5000 }, 'github/a', 'a', user('octo'), now);

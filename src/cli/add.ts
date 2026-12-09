@@ -71,7 +71,7 @@ export async function checkSecret(
     if (secret.refreshExpiresAt === undefined || secret.refreshExpiresAt > now) {
       return { ok: true, text: `${label}: token expirado; será renovado automaticamente no próximo uso` };
     }
-    return { ok: false, text: `${label}: autorização expirada; reconecte com allmymcp add github ${alias}` };
+    return { ok: false, text: `${label}: autorização expirada; reconecte com npx -y allmymcp add github ${alias}` };
   }
   return { ok: true, text: `${label}: autenticada como @${await fetchLogin(secret.accessToken, f)}` };
 }

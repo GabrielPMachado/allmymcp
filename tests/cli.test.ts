@@ -83,7 +83,7 @@ describe('cli', () => {
       stdin: 'ignore',
     });
     expect(r.exitCode).toBe(1);
-    expect(r.stderr).toContain('allmymcp add github pessoal --pat');
+    expect(r.stderr).toContain('npx -y allmymcp add github pessoal --pat');
   });
 
   it('doctor --allow-file-secrets saves allowFileSecrets:true', async () => {

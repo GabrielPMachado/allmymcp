@@ -27,7 +27,7 @@ export interface KeychainLike {
 export class NoSecretStoreError extends Error {
   constructor() {
     super(
-      'Nenhum cofre de segredos do sistema está disponível. Para guardar os tokens em um arquivo com permissão 0600, execute: allmymcp doctor --allow-file-secrets',
+      'Nenhum cofre de segredos do sistema está disponível. Para guardar os tokens em um arquivo com permissão 0600, execute: npx -y allmymcp doctor --allow-file-secrets',
     );
     this.name = 'NoSecretStoreError';
   }

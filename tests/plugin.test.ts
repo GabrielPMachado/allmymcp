@@ -33,7 +33,7 @@ describe('plugin files', () => {
     expect(fm).not.toBeNull();
     expect(fm![1]).toMatch(/^name: allmymcp$/m);
     expect(fm![1]).toMatch(/^description: .{20,}/m);
-    for (const k of ['account', 'allmymcp_list_accounts', 'allmymcp_connect', 'allmymcp add github <alias> --pat', 'precisa ser reconectada', 'conta usada'])
+    for (const k of ['account', 'allmymcp_list_accounts', 'allmymcp_connect', 'npx -y allmymcp add github <alias> --pat', 'precisa ser reconectada', 'conta usada'])
       expect(s).toContain(k);
   });
 });

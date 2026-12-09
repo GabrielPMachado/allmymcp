@@ -65,7 +65,7 @@ async function deviceFlowSecret(alias: string, readOnly: boolean): Promise<Store
   const clientId = readOnly ? githubClientIdRo() : githubClientIdRw();
   if (!clientId) {
     throw new CliError(
-      `O login por código do GitHub ainda não está configurado nesta instalação. Use: allmymcp add github ${alias} --pat`,
+      `O login por código do GitHub ainda não está configurado nesta instalação. Use: npx -y allmymcp add github ${alias} --pat`,
     );
   }
   const code = await requestDeviceCode(clientId);
@@ -109,7 +109,7 @@ async function doctor(opts: { allowFileSecrets?: boolean }): Promise<void> {
   const keychainOk = await defaultKeychain().available();
   if (keychainOk) line(true, 'Cofre de segredos do sistema disponível.');
   else if (cfg.allowFileSecrets) line(true, 'Cofre do sistema indisponível; os segredos ficam em secrets.json (permissão 0600).');
-  else line(false, 'Nenhum cofre de segredos disponível. Execute: allmymcp doctor --allow-file-secrets');
+  else line(false, 'Nenhum cofre de segredos disponível. Execute: npx -y allmymcp doctor --allow-file-secrets');
 
   let wouldDownload = false;
   try {
@@ -131,7 +131,7 @@ async function doctor(opts: { allowFileSecrets?: boolean }): Promise<void> {
     try {
       const secret = await store.get(secretKey(a.service, a.alias));
       if (!secret) {
-        line(false, `${label}: credenciais não encontradas. Reconecte com: allmymcp add ${a.service} ${a.alias}`);
+        line(false, `${label}: credenciais não encontradas. Reconecte com: npx -y allmymcp add ${a.service} ${a.alias}`);
         continue;
       }
       const r = await checkSecret(secret, label, a.alias);
