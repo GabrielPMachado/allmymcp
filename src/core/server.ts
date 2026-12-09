@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js';
@@ -8,7 +8,7 @@ import { ChildPool } from './pool.js';
 import type { Provider } from './provider.js';
 import { Router } from './router.js';
 import { secretKey, type SecretStore } from './secrets.js';
-import { cacheDir } from './paths.js';
+import { cacheDir, configDir } from './paths.js';
 import { MANAGEMENT_TOOLS, callManagementTool, isManagementTool } from '../management/tools.js';
 
 const REFRESH_MARGIN_MS = 5 * 60_000;
@@ -83,23 +83,58 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
     { capabilities: { tools: { listChanged: true } } },
   );
 
+  // config.json também é escrito pela CLI: assinatura (mtime + tamanho) do arquivo na última leitura.
+  let loadedStamp = '';
+  async function configStamp(): Promise<string> {
+    try {
+      const st = await stat(join(configDir(), 'config.json'));
+      return `${st.mtimeMs}:${st.size}`;
+    } catch {
+      return 'none';
+    }
+  }
+
+  async function adopt(next: Config): Promise<void> {
+    const prev = cfg;
+    cfg = next;
+    // Restart pooled children of accounts that were removed or changed status, so the next call uses fresh secrets.
+    for (const a of prev?.accounts ?? []) {
+      const now = next.accounts.find((x) => x.service === a.service && x.alias === a.alias);
+      if (!now || now.status !== a.status) await pool.restart(a.service, a.alias);
+    }
+    catalog = await computeCatalog();
+    const s = sign(catalog);
+    if (s !== signature) {
+      signature = s;
+      await server.sendToolListChanged().catch(() => {}); // sem transporte conectado ainda
+    }
+  }
+
   let chain: Promise<unknown> = Promise.resolve();
   function update(f: (c: Config) => Config): Promise<void> {
     const run = chain.then(async () => {
-      const next = f(cfg);
+      const stamp = await configStamp();
+      const base = stamp === loadedStamp ? cfg : await loadConfig();
+      const next = f(base);
       await saveConfig(next);
-      const prev = cfg;
-      cfg = next;
-      // Restart pooled children of accounts that were removed or changed status, so the next call uses fresh secrets.
-      for (const a of prev.accounts) {
-        const now = next.accounts.find((x) => x.service === a.service && x.alias === a.alias);
-        if (!now || now.status !== a.status) await pool.restart(a.service, a.alias);
-      }
-      catalog = await computeCatalog();
-      const s = sign(catalog);
-      if (s !== signature) {
-        signature = s;
-        await server.sendToolListChanged().catch(() => {}); // sem transporte conectado ainda
+      loadedStamp = await configStamp();
+      await adopt(next);
+    });
+    chain = run.catch(() => {});
+    return run;
+  }
+
+  // Recarrega config.json quando outro processo (a CLI) o alterou desde a última leitura.
+  function syncFromDisk(): Promise<void> {
+    const run = chain.then(async () => {
+      const stamp = await configStamp();
+      if (stamp === loadedStamp) return;
+      try {
+        const next = await loadConfig();
+        loadedStamp = stamp;
+        await adopt(next);
+      } catch (e) {
+        process.stderr.write(`allmymcp: não foi possível recarregar a configuração: ${e instanceof Error ? e.message : String(e)}\n`);
       }
     });
     chain = run.catch(() => {});
@@ -107,6 +142,7 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
   }
 
   const ready = (async () => {
+    loadedStamp = await configStamp();
     cfg = await loadConfig();
     catalog = await computeCatalog();
     signature = sign(catalog);
@@ -148,6 +184,7 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     await ready;
+    await syncFromDisk();
     return { tools: [...MANAGEMENT_TOOLS, ...catalog.map((t) => t.tool)] };
   });
 
@@ -155,6 +192,7 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
     await ready;
     const { name, arguments: args = {} } = req.params;
     if (isManagementTool(name)) {
+      if (name === 'allmymcp_list_accounts') await syncFromDisk();
       return callManagementTool(name, args, { providers, store, pool, getConfig: () => cfg, update });
     }
     return router.call(name, args);

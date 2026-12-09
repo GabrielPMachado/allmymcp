@@ -1,9 +1,13 @@
+import { chmod } from 'node:fs/promises';
 import { defineConfig } from 'tsup';
 
+// O shebang vem do próprio src/cli/index.ts (o esbuild o preserva).
 export default defineConfig({
-  entry: ['src/cli/index.ts'],
+  entry: { 'cli/index': 'src/cli/index.ts' },
   format: ['esm'],
   target: 'node20',
   clean: true,
-  banner: { js: '#!/usr/bin/env node' },
+  async onSuccess() {
+    await chmod('dist/cli/index.js', 0o755);
+  },
 });

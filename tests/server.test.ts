@@ -10,7 +10,7 @@ import { createSecretStore, defaultKeychain, secretKey, type SecretStore } from 
 import type { Provider } from '../src/core/provider.js';
 import { cacheDir } from '../src/core/paths.js';
 import { existsSync } from 'node:fs';
-import { addAccount } from '../src/core/config.js';
+import { addAccount, loadConfig, saveConfig } from '../src/core/config.js';
 import { fakeProvider } from './fixtures/fake-provider.js';
 
 const MGMT = ['allmymcp_connect', 'allmymcp_list_accounts', 'allmymcp_remove', 'allmymcp_set_default'];
@@ -199,5 +199,32 @@ describe('createServer', () => {
     expect(existsSync(file)).toBe(true);
     await call('allmymcp_remove', { service: 'fake', alias: 'pessoal' });
     expect(existsSync(file)).toBe(false);
+  });
+});
+
+describe('external config changes (CLI)', () => {
+  it('picks up config.json edits written to disk and does not overwrite them on update', async () => {
+    await connect('pessoal');
+    await connect('trabalho');
+    // simulates the CLI writing straight to config.json
+    const disk = await loadConfig();
+    await saveConfig(addAccount(disk, { service: 'fake', alias: 'extra', readOnly: false, login: 'extra' }));
+    const listed = (await call('allmymcp_list_accounts')).text;
+    expect(listed).toContain('extra');
+    // another external write, not yet seen by the server, followed by a server-side update
+    await saveConfig(addAccount(await loadConfig(), { service: 'fake', alias: 'outra', readOnly: true, login: 'outra' }));
+    expect((await call('allmymcp_set_default', { service: 'fake', alias: 'trabalho' })).isError).toBe(false);
+    const after = await loadConfig();
+    expect(after.accounts.map((a) => a.alias).sort()).toEqual(['extra', 'outra', 'pessoal', 'trabalho']);
+    expect(after.defaults.fake).toBe('trabalho');
+  });
+
+  it('tools/list reflects an account added externally', async () => {
+    expect(await names()).toEqual(MGMT);
+    await store.set(secretKey('fake', 'ext'), { kind: 'pat', accessToken: 'tok-ext' });
+    await saveConfig(addAccount(await loadConfig(), { service: 'fake', alias: 'ext', readOnly: false, login: 'ext' }));
+    expect(await names()).toEqual([...MGMT, 'fake_create_issue', 'fake_get_me']);
+    await waitFor(() => changed > 0);
+    expect(changed).toBeGreaterThan(0);
   });
 });
