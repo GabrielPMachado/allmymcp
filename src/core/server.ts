@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { watch, type FSWatcher } from 'node:fs';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -148,11 +149,31 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
     return run;
   }
 
+  // Observa config.json (a CLI o reescreve por rename): list_changed sai sem o usuário fazer nada.
+  let watcher: FSWatcher | undefined;
+  let debounce: NodeJS.Timeout | undefined;
+  let closed = false;
+  function watchConfig(): void {
+    try {
+      watcher = watch(configDir(), { persistent: false }, (_event, file) => {
+        if (file && file !== 'config.json') return;
+        clearTimeout(debounce);
+        debounce = setTimeout(() => { if (!closed) void syncFromDisk(); }, 100);
+        debounce.unref();
+      });
+      watcher.on('error', () => {});
+    } catch (e) {
+      process.stderr.write(`allmymcp: não foi possível observar a configuração: ${errText(e)}\n`);
+    }
+  }
+
   const ready = (async () => {
     loadedStamp = await configStamp();
     cfg = await loadConfig();
     catalog = await computeCatalog();
     signature = sign(catalog);
+    await mkdir(configDir(), { recursive: true, mode: 0o700 });
+    if (!closed) watchConfig();
   })();
   ready.catch(() => {}); // o erro aparece nos handlers
 
@@ -229,8 +250,8 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     await ready;
     const { name, arguments: args = {} } = req.params;
+    await syncFromDisk(); // a CLI pode ter mudado contas ou a padrão desde a última leitura
     if (isManagementTool(name)) {
-      if (name === 'allmymcp_list_accounts') await syncFromDisk();
       return callManagementTool(name, args, { providers, store, pool, getConfig: () => cfg, update });
     }
     return router.call(name, args);
@@ -239,7 +260,11 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
   return {
     server,
     async close() {
+      closed = true;
       await ready.catch(() => {});
+      watcher?.close();
+      watcher = undefined;
+      clearTimeout(debounce);
       await chain;
       await pool.closeAll();
     },

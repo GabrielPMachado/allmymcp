@@ -10,7 +10,7 @@ import { createSecretStore, defaultKeychain, secretKey, type SecretStore } from 
 import { CredentialsRejectedError, type Provider } from '../src/core/provider.js';
 import { cacheDir } from '../src/core/paths.js';
 import { existsSync } from 'node:fs';
-import { addAccount, loadConfig, saveConfig } from '../src/core/config.js';
+import { addAccount, loadConfig, removeAccount, saveConfig, setDefault } from '../src/core/config.js';
 import { fakeProvider } from './fixtures/fake-provider.js';
 
 const MGMT = ['allmymcp_connect', 'allmymcp_list_accounts', 'allmymcp_remove', 'allmymcp_set_default'];
@@ -312,6 +312,33 @@ describe('external config changes (CLI)', () => {
     const after = await loadConfig();
     expect(after.accounts.map((a) => a.alias).sort()).toEqual(['extra', 'outra', 'pessoal', 'trabalho']);
     expect(after.defaults.fake).toBe('trabalho');
+  });
+
+  it('a default changed on disk is used by the next call without account', async () => {
+    await connect('pessoal');
+    await connect('trabalho');
+    expect((await call('fake_get_me')).text).toContain('(conta usada: pessoal)');
+    await saveConfig(setDefault(await loadConfig(), 'fake', 'trabalho'));
+    const me = await call('fake_get_me');
+    expect(me.text).toContain('by tok-trabalho');
+    expect(me.text).toContain('(conta usada: trabalho)');
+  });
+
+  it('an account removed on disk is refused on the next call', async () => {
+    await connect('pessoal');
+    await connect('trabalho');
+    await saveConfig(removeAccount(await loadConfig(), 'fake', 'trabalho'));
+    const r = await call('fake_get_me', { account: 'trabalho' });
+    expect(r).toEqual({ isError: true, text: 'Conta "trabalho" não existe em fake. Contas: pessoal.' });
+  });
+
+  it('the first account added on disk emits list_changed without any request', async () => {
+    expect(await names()).toEqual(MGMT);
+    changed = 0;
+    await store.set(secretKey('fake', 'ext'), { kind: 'pat', accessToken: 'tok-ext' });
+    await saveConfig(addAccount(await loadConfig(), { service: 'fake', alias: 'ext', readOnly: false, login: 'ext' }));
+    await waitFor(() => changed > 0);
+    expect(changed).toBeGreaterThan(0);
   });
 
   it('tools/list reflects an account added externally', async () => {
