@@ -7,7 +7,7 @@ import { getAccounts, setStatus, type Config } from './config.js';
 export interface RouterDeps {
   pool: ChildPool;
   getConfig: () => Config;
-  onConfigChange: (c: Config) => Promise<void>;
+  update: (f: (c: Config) => Config) => Promise<void>;
   catalog: () => ExposedTool[];
   displayName: (service: string) => string;
   /** Ids dos serviços registrados (Task 7). */
@@ -62,7 +62,7 @@ export class Router {
     } catch (e) {
       if (e instanceof ChildAuthError) {
         try {
-          await this.deps.onConfigChange(setStatus(this.deps.getConfig(), service, alias, 'needs_reconnect'));
+          await this.deps.update((c) => setStatus(c, service, alias, 'needs_reconnect'));
         } catch { /* conta removida ou falha ao gravar: ainda devolvemos a mensagem de reconexão */ }
         await this.deps.pool.restart(service, alias).catch(() => {});
         return fail(reconnectMessage(alias));

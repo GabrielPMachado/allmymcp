@@ -1,0 +1,181 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
+import { createServer, type AllMyMcpServer } from '../src/core/server.js';
+import { createSecretStore, defaultKeychain, secretKey, type SecretStore } from '../src/core/secrets.js';
+import type { Provider } from '../src/core/provider.js';
+import { cacheDir } from '../src/core/paths.js';
+import { existsSync } from 'node:fs';
+import { fakeProvider } from './fixtures/fake-provider.js';
+
+const MGMT = ['allmymcp_connect', 'allmymcp_list_accounts', 'allmymcp_remove', 'allmymcp_set_default'];
+
+let home: string;
+let store: SecretStore;
+let srv: AllMyMcpServer;
+let client: Client;
+let changed = 0;
+
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), 'allmymcp-srv-'));
+  process.env.ALLMYMCP_HOME = home;
+  process.env.ALLMYMCP_TEST_KEYCHAIN = 'memory';
+  store = await createSecretStore({ allowFileSecrets: false, keychain: defaultKeychain() });
+  await boot(fakeProvider());
+});
+
+async function boot(provider: Provider) {
+  srv = createServer({ providers: [provider], store });
+  client = new Client({ name: 'test', version: '0.0.0' });
+  changed = 0;
+  client.setNotificationHandler(ToolListChangedNotificationSchema, async () => { changed++; });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await srv.server.connect(a);
+  await client.connect(b);
+}
+
+async function shutdown() {
+  await client.close();
+  await srv.close();
+}
+
+afterEach(async () => {
+  await shutdown();
+  await rm(home, { recursive: true, force: true });
+  delete process.env.ALLMYMCP_HOME;
+});
+
+const names = async () => (await client.listTools()).tools.map((t) => t.name).sort();
+const call = async (name: string, args: Record<string, unknown> = {}) => {
+  const r = await client.callTool({ name, arguments: args });
+  const content = r.content as { type: string; text: string }[];
+  return { isError: r.isError === true, text: content.map((c) => c.text).join('\n') };
+};
+const connect = (alias: string, extra: Record<string, unknown> = {}) =>
+  call('allmymcp_connect', { service: 'fake', alias, ...extra });
+const waitFor = async (cond: () => boolean) => {
+  for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 20));
+};
+
+describe('createServer', () => {
+  it('without accounts lists exactly the 4 management tools', async () => {
+    expect(await names()).toEqual(MGMT);
+    expect((await call('allmymcp_list_accounts')).text).toBe('Nenhuma conta conectada.');
+  });
+
+  it('connect exposes fake_get_me and emits list_changed', async () => {
+    const r = await connect('pessoal');
+    expect(r).toEqual({ isError: false, text: 'Conta "pessoal" conectada.' });
+    await waitFor(() => changed > 0);
+    expect(changed).toBeGreaterThan(0);
+    expect(await names()).toEqual([...MGMT, 'fake_create_issue', 'fake_get_me']);
+    const me = await call('fake_get_me');
+    expect(me.text).toContain('get_me by tok-pessoal');
+    expect(me.text).toContain('(conta usada: pessoal)');
+  });
+
+  it('set_default changes the (conta usada) footer', async () => {
+    await connect('pessoal');
+    await connect('trabalho');
+    expect((await call('fake_get_me')).text).toContain('(conta usada: pessoal)');
+    const r = await call('allmymcp_set_default', { service: 'fake', alias: 'trabalho' });
+    expect(r.isError).toBe(false);
+    const me = await call('fake_get_me');
+    expect(me.text).toContain('by tok-trabalho');
+    expect(me.text).toContain('(conta usada: trabalho)');
+  });
+
+  it('set_default with unknown alias returns the ConfigError message', async () => {
+    const r = await call('allmymcp_set_default', { service: 'fake', alias: 'nada' });
+    expect(r).toEqual({ isError: true, text: 'Conta "nada" não encontrada em fake.' });
+  });
+
+  it('remove of the last account returns to the 4 tools and deletes the secret', async () => {
+    await connect('pessoal');
+    expect(await store.get(secretKey('fake', 'pessoal'))).not.toBeNull();
+    const r = await call('allmymcp_remove', { service: 'fake', alias: 'pessoal' });
+    expect(r.isError).toBe(false);
+    expect(await store.get(secretKey('fake', 'pessoal'))).toBeNull();
+    expect(await names()).toEqual(MGMT);
+  });
+
+  it('list_accounts formats one line per account', async () => {
+    await connect('pessoal');
+    await connect('leitura', { read_only: true });
+    expect((await call('allmymcp_list_accounts')).text).toBe(
+      'fake · pessoal (padrão) · escrita · ok · @pessoal\nfake · leitura · só leitura · ok · @leitura',
+    );
+  });
+
+  it('connect with an unknown service is an error', async () => {
+    const r = await call('allmymcp_connect', { service: 'nope', alias: 'x' });
+    expect(r).toEqual({ isError: true, text: 'Serviço desconhecido: nope. Disponíveis: fake.' });
+  });
+
+  it('rejects an invalid alias before starting the provider flow', async () => {
+    const r = await connect('Inválido!');
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('Apelido inválido');
+    expect(await store.get(secretKey('fake', 'Inválido!'))).toBeNull();
+  });
+
+  it('rejects a duplicate alias and leaves the existing secret untouched', async () => {
+    await connect('pessoal');
+    const r = await connect('pessoal');
+    expect(r).toEqual({ isError: true, text: 'Já existe uma conta "pessoal" em fake.' });
+    expect((await store.get(secretKey('fake', 'pessoal')))?.accessToken).toBe('tok-pessoal');
+  });
+
+  it('reconnects a needs_reconnect account and the next call uses the new token', async () => {
+    await shutdown();
+    await boot(fakeProvider({ refresh: async () => { throw new Error('refresh falhou'); } }));
+    await connect('pessoal');
+    expect((await call('fake_get_me')).text).toContain('by tok-pessoal');
+    await store.set(secretKey('fake', 'pessoal'), { kind: 'app', accessToken: 'tok-pessoal', expiresAt: Date.now() + 1000 });
+    const failed = await call('fake_get_me');
+    expect(failed).toEqual({ isError: true, text: 'refresh falhou' });
+    expect((await call('allmymcp_list_accounts')).text).toContain('needs_reconnect');
+    const r = await connect('pessoal', { read_only: true });
+    expect(r.isError).toBe(false);
+    expect((await call('allmymcp_list_accounts')).text).toBe('fake · pessoal (padrão) · escrita · ok · @pessoal');
+    expect((await call('fake_get_me')).text).toContain('by tok2-pessoal');
+  });
+
+  it('deduplicates concurrent refreshes of the same account', async () => {
+    let calls = 0;
+    await shutdown();
+    await boot(fakeProvider({
+      refresh: async (s) => {
+        calls++;
+        await new Promise((r) => setTimeout(r, 100));
+        return { ...s, accessToken: 'tok-new', expiresAt: Date.now() + 3_600_000 };
+      },
+    }));
+    await connect('pessoal');
+    await store.set(secretKey('fake', 'pessoal'), { kind: 'app', accessToken: 'tok-old', expiresAt: Date.now() + 1000 });
+    const [a, b] = await Promise.all([call('fake_get_me'), call('fake_get_me')]);
+    expect(calls).toBe(1);
+    expect(a.text).toContain('by tok-new');
+    expect(b.text).toContain('by tok-new');
+    expect((await call('allmymcp_list_accounts')).text).toContain('· ok ·');
+  });
+
+  it('exposes write tools when the default is read-only but another account is writable', async () => {
+    await connect('leitura', { read_only: true });
+    expect(await names()).toEqual([...MGMT, 'fake_get_me']);
+    await connect('escrita');
+    expect(await names()).toEqual([...MGMT, 'fake_create_issue', 'fake_get_me']);
+  });
+
+  it('deletes the tools cache when the last account is removed', async () => {
+    await connect('pessoal');
+    const file = join(cacheDir(), 'fake-tools.json');
+    expect(existsSync(file)).toBe(true);
+    await call('allmymcp_remove', { service: 'fake', alias: 'pessoal' });
+    expect(existsSync(file)).toBe(false);
+  });
+});

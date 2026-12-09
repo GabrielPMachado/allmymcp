@@ -17,7 +17,7 @@ const acc = (alias: string, over: Partial<Account> = {}): Account =>
   ({ service: 'github', alias, readOnly: false, host: 'github.com', status: 'ok', ...over });
 
 const pools: ChildPool[] = [];
-function setup(accounts: Account[], opts: { failAuth?: string[]; resolver?: () => void; onConfigChange?: RouterDeps['onConfigChange']; refreshIfNeeded?: RouterDeps['refreshIfNeeded']; extraTools?: ExposedTool[]; emptyCatalog?: boolean } = {}) {
+function setup(accounts: Account[], opts: { failAuth?: string[]; resolver?: () => void; update?: RouterDeps['update']; refreshIfNeeded?: RouterDeps['refreshIfNeeded']; extraTools?: ExposedTool[]; emptyCatalog?: boolean } = {}) {
   let cfg: Config = { version: 1, allowFileSecrets: false, defaults: { github: 'pessoal' }, accounts, services: {} };
   const changes: Config[] = [];
   const pool = new ChildPool(async (_s, alias) => {
@@ -35,7 +35,7 @@ function setup(accounts: Account[], opts: { failAuth?: string[]; resolver?: () =
   const router = new Router({
     pool,
     getConfig: () => cfg,
-    onConfigChange: opts.onConfigChange ?? (async (c) => { cfg = c; changes.push(c); }),
+    update: opts.update ?? (async (f) => { cfg = f(cfg); changes.push(cfg); }),
     catalog: () => [...(opts.emptyCatalog ? [] : buildCatalog('github', byAcc, catalogAccounts, 'pessoal')), ...(opts.extraTools ?? [])],
     displayName: () => 'GitHub',
     services: () => ['github'],
@@ -130,7 +130,7 @@ describe('Router', () => {
     const router = new Router({
       pool,
       getConfig: () => ({ version: 1, allowFileSecrets: false, defaults: { github: 'pessoal' }, accounts, services: {} }),
-      onConfigChange: async () => {},
+      update: async () => {},
       catalog: () => buildCatalog('github', new Map([['pessoal', toolDefs]]), accounts, 'pessoal'),
       displayName: () => 'GitHub',
       services: () => ['github'],
@@ -141,7 +141,7 @@ describe('Router', () => {
   });
 
   it('still returns the reconnect message when persisting the status fails', async () => {
-    const rejecting = setup([acc('pessoal')], { failAuth: ['pessoal'], onConfigChange: async () => { throw new Error('disco cheio'); } });
+    const rejecting = setup([acc('pessoal')], { failAuth: ['pessoal'], update: async () => { throw new Error('disco cheio'); } });
     const r = await rejecting.router.call('github_get_me', {});
     expect(r.isError).toBe(true);
     expect(texts(r)).toEqual(['A conta "pessoal" precisa ser reconectada: use allmymcp_connect.']);

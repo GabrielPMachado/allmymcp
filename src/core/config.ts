@@ -70,12 +70,16 @@ export async function saveConfig(c: Config): Promise<void> {
 
 type AddInput = Omit<Account, 'status' | 'host'> & { host?: string; status?: AccountStatus };
 
-export function addAccount(c: Config, a: AddInput): Config {
-  if (!ALIAS_RE.test(a.alias)) {
+export function validateAlias(alias: string): void {
+  if (!ALIAS_RE.test(alias)) {
     throw new ConfigError(
-      `Apelido inválido "${a.alias}": use de 1 a 32 caracteres (letras minúsculas, números e hífen), começando por letra ou número.`,
+      `Apelido inválido "${alias}": use de 1 a 32 caracteres (letras minúsculas, números e hífen), começando por letra ou número.`,
     );
   }
+}
+
+export function addAccount(c: Config, a: AddInput): Config {
+  validateAlias(a.alias);
   if (c.accounts.some((x) => x.service === a.service && x.alias === a.alias)) {
     throw new ConfigError(`Já existe uma conta "${a.alias}" em ${a.service}.`);
   }
