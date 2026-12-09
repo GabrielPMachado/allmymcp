@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkSecret, finishAddGithub } from '../src/cli/add.js';
+import { checkSecret, finishAddGithub, planAddGithub } from '../src/cli/add.js';
 import { loadConfig, saveConfig, addAccount, setStatus } from '../src/core/config.js';
 import { createSecretStore, defaultKeychain, secretKey, type SecretStore } from '../src/core/secrets.js';
 
@@ -73,6 +73,26 @@ describe('finishAddGithub', () => {
     await mkdir(join(home, `config.json.${process.pid}.tmp`));
     await expect(finishAddGithub({ alias: 'a', secret: pat('t5'), store, fetch: user('octo') })).rejects.toThrow();
     expect(await store.get(key)).toBeNull();
+  });
+});
+
+describe('planAddGithub --read-only on reconnect (M3)', () => {
+  const seedAccount = async (readOnly: boolean) =>
+    saveConfig(setStatus(addAccount(await loadConfig(), { service: 'github', alias: 'a', readOnly, login: 'octo' }), 'github', 'a', 'needs_reconnect'));
+
+  it('warns when --read-only asks for a different mode than the stored one', async () => {
+    await seedAccount(false);
+    expect(await planAddGithub('a', true)).toMatchObject({
+      readOnly: false,
+      notice: 'Modo da conta mantido (escrita). Para mudar, remova e adicione de novo.',
+    });
+  });
+
+  it('no notice when the mode matches or for a new account', async () => {
+    await seedAccount(true);
+    expect((await planAddGithub('a', true)).notice).toBeUndefined();
+    expect((await planAddGithub('a', false)).notice).toBeUndefined();
+    expect((await planAddGithub('novo', true)).notice).toBeUndefined();
   });
 });
 

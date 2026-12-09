@@ -86,7 +86,8 @@ async function deviceFlowSecret(alias: string, readOnly: boolean): Promise<Store
 }
 
 async function addGithub(alias: string, opts: { readOnly?: boolean; pat?: boolean }): Promise<void> {
-  const { readOnly } = await planAddGithub(alias, opts.readOnly === true);
+  const { readOnly, notice } = await planAddGithub(alias, opts.readOnly === true);
+  if (notice) process.stderr.write(`${notice}\n`);
   let secret: StoredSecret;
   if (opts.pat) {
     const token = (await password({ message: 'Cole o token de acesso pessoal (PAT) do GitHub:', mask: '*' })).trim();

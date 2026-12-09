@@ -150,4 +150,17 @@ describe('cli', () => {
     for (const l of lines) expect(JSON.parse(l).jsonrpc).toBe('2.0');
     expect(JSON.parse(lines[0]!).result.serverInfo.name).toBe('allmymcp');
   });
+
+  it('add --read-only on a writable account being reconnected says the mode is kept (stderr)', async () => {
+    await seed({
+      version: 1,
+      allowFileSecrets: false,
+      defaults: { github: 'a' },
+      accounts: [{ service: 'github', alias: 'a', readOnly: false, host: 'github.com', status: 'needs_reconnect', login: 'octo' }],
+      services: {},
+    });
+    const r = await run('add', 'github', 'a', '--read-only');
+    expect(r.stderr).toContain('Modo da conta mantido (escrita). Para mudar, remova e adicione de novo.');
+    expect(r.stdout).toBe('');
+  });
 });

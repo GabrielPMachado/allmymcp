@@ -14,6 +14,8 @@ import { fetchLogin } from '../providers/github/auth.js';
 export interface AddPlan {
   existing?: Account;
   readOnly: boolean;
+  /** Aviso para o stderr quando --read-only difere do modo guardado numa reconexão. */
+  notice?: string;
 }
 
 /** Valida o apelido e decide entre conta nova e reconexão (needs_reconnect/pending). */
@@ -24,7 +26,12 @@ export async function planAddGithub(alias: string, readOnlyOpt: boolean): Promis
   if (existing && existing.status !== 'needs_reconnect' && existing.status !== 'pending') {
     throw new ConfigError(`Já existe uma conta "${alias}" em github.`);
   }
-  return { existing, readOnly: existing ? existing.readOnly : readOnlyOpt };
+  if (!existing) return { readOnly: readOnlyOpt };
+  // só a flag explícita conta: sem --read-only, a reconexão apenas mantém o modo
+  const notice = readOnlyOpt && !existing.readOnly
+    ? 'Modo da conta mantido (escrita). Para mudar, remova e adicione de novo.'
+    : undefined;
+  return { existing, readOnly: existing.readOnly, ...(notice ? { notice } : {}) };
 }
 
 /** Do token em diante: valida com fetchLogin, guarda o segredo e grava a conta. Retorna o login. */
