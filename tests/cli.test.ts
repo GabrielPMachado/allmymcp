@@ -163,4 +163,13 @@ describe('cli', () => {
     expect(r.stderr).toContain('Modo da conta mantido (escrita). Para mudar, remova e adicione de novo.');
     expect(r.stdout).toBe('');
   });
+
+  it('--version prints the package.json version and no source file hardcodes it (M8)', async () => {
+    const pkg = JSON.parse(await readFile(resolve('package.json'), 'utf8')) as { version: string };
+    const r = await run('--version');
+    expect(r.stdout).toBe(pkg.version);
+    for (const f of ['src/cli/index.ts', 'src/core/server.ts', 'src/core/child.ts']) {
+      expect(await readFile(resolve(f), 'utf8')).not.toContain(`'${pkg.version}'`);
+    }
+  });
 });

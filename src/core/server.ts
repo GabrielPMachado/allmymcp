@@ -12,6 +12,7 @@ import { Router } from './router.js';
 import { secretKey, type SecretStore, type StoredSecret } from './secrets.js';
 import { cacheDir, configDir } from './paths.js';
 import { MANAGEMENT_TOOLS, callManagementTool, isManagementTool } from '../management/tools.js';
+import { VERSION } from '../version.js';
 
 const REFRESH_MARGIN_MS = 5 * 60_000;
 
@@ -92,7 +93,7 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
   const sign = (c: ExposedTool[]) => JSON.stringify(c.map((t) => t.tool));
 
   const server = new Server(
-    { name: 'allmymcp', version: '0.1.0' },
+    { name: 'allmymcp', version: VERSION },
     { capabilities: { tools: { listChanged: true } } },
   );
 

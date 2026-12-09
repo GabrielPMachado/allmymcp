@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { Tool, CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { VERSION } from '../version.js';
 
 export interface ChildSpec { command: string; args: string[]; env: Record<string, string> }
 
@@ -51,7 +52,7 @@ export async function startChild(spec: ChildSpec): Promise<ChildHandle> {
     env: childEnv(spec.env),
     stderr: 'ignore',
   });
-  const client = new Client({ name: 'allmymcp', version: '0.1.0' });
+  const client = new Client({ name: 'allmymcp', version: VERSION });
   let alive = false;
   transport.onclose = () => { alive = false; };
   try {

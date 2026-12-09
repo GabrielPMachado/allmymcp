@@ -24,6 +24,7 @@ import { allProviders } from '../providers/index.js';
 import { githubClientIdRo, githubClientIdRw } from '../providers/github/app.js';
 import { pollForToken, requestDeviceCode } from '../providers/github/auth.js';
 import { ensureGithubBinary } from '../providers/github/binary.js';
+import { VERSION } from '../version.js';
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -156,7 +157,7 @@ async function doctor(opts: { allowFileSecrets?: boolean }): Promise<void> {
 }
 
 const program = new Command();
-program.name('allmymcp').description('All your accounts, one MCP.').version('0.1.0');
+program.name('allmymcp').description('All your accounts, one MCP.').version(VERSION);
 
 program.command('serve').description('Inicia o servidor MCP (stdio); é o comando usado no .mcp.json.').action(guarded(serve));
 

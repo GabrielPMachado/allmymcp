@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -63,6 +63,11 @@ const waitFor = async (cond: () => boolean) => {
 };
 
 describe('createServer', () => {
+  it('reports the package.json version (M8)', async () => {
+    const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    expect(client.getServerVersion()).toEqual({ name: 'allmymcp', version: pkg.version });
+  });
+
   it('without accounts lists exactly the 4 management tools', async () => {
     expect(await names()).toEqual(MGMT);
     expect((await call('allmymcp_list_accounts')).text).toBe('Nenhuma conta conectada.');
