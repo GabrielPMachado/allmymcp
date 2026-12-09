@@ -14,6 +14,13 @@ export interface RouterDeps {
   services: () => string[];
   /** Ligado na Task 7: renova o segredo perto de expirar e reinicia o filho. */
   refreshIfNeeded?: (service: string, alias: string) => Promise<void>;
+  /**
+   * Chamado quando o filho relata falha de autenticação. 'retry': o segredo mudou desde que o filho subiu
+   * (reinicie e tente de novo uma vez); 'valid': o token ainda vale (devolve o erro original);
+   * 'invalid': marca needs_reconnect; { error }: não deu para verificar (não marca nada).
+   * Sem este hook, toda falha de autenticação marca needs_reconnect.
+   */
+  checkAuth?: (service: string, alias: string) => Promise<'retry' | 'valid' | 'invalid' | { error: string }>;
 }
 
 const fail = (text: string): CallToolResult => ({ content: [{ type: 'text', text }], isError: true });
@@ -51,23 +58,36 @@ export class Router {
     }
 
     const { [accountParam]: _omit, ...forwarded } = args;
-    let result: CallToolResult;
-    try {
-      await this.deps.refreshIfNeeded?.(service, alias);
-      const handle = await this.deps.pool.get(service, alias);
-      if (!handle.tools().some((t) => t.name === originalName)) {
-        return fail(`"${exposedName}" não está disponível na conta "${alias}".`);
-      }
-      result = await handle.call(originalName, forwarded);
-    } catch (e) {
-      if (e instanceof ChildAuthError) {
+    let result: CallToolResult | undefined;
+    for (let attempt = 0; !result; attempt++) {
+      try {
+        await this.deps.refreshIfNeeded?.(service, alias);
+        const handle = await this.deps.pool.get(service, alias);
+        if (!handle.tools().some((t) => t.name === originalName)) {
+          return fail(`"${exposedName}" não está disponível na conta "${alias}".`);
+        }
+        result = await handle.call(originalName, forwarded);
+      } catch (e) {
+        if (!(e instanceof ChildAuthError)) return fail(e instanceof Error ? e.message : String(e));
+        const verdict = this.deps.checkAuth
+          ? await this.deps.checkAuth(service, alias).catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }))
+          : 'invalid';
+        if (verdict === 'retry' && attempt === 0) {
+          await this.deps.pool.restart(service, alias).catch(() => {});
+          continue;
+        }
+        if (verdict === 'valid' && e.result) {
+          result = e.result;
+          break;
+        }
+        if (typeof verdict === 'object') return fail(verdict.error);
+        if (verdict !== 'invalid') return fail(e.message);
         try {
           await this.deps.update((c) => setStatus(c, service, alias, 'needs_reconnect'));
         } catch { /* conta removida ou falha ao gravar: ainda devolvemos a mensagem de reconexão */ }
         await this.deps.pool.restart(service, alias).catch(() => {});
         return fail(reconnectMessage(alias));
       }
-      return fail(e instanceof Error ? e.message : String(e));
     }
     if (explicit) return result;
     return { ...result, content: [...(result.content ?? []), { type: 'text', text: `(conta usada: ${alias})` }] };

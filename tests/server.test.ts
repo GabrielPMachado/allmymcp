@@ -7,7 +7,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createServer, type AllMyMcpServer } from '../src/core/server.js';
 import { createSecretStore, defaultKeychain, secretKey, type SecretStore } from '../src/core/secrets.js';
-import type { Provider } from '../src/core/provider.js';
+import { CredentialsRejectedError, type Provider } from '../src/core/provider.js';
 import { cacheDir } from '../src/core/paths.js';
 import { existsSync } from 'node:fs';
 import { addAccount, loadConfig, saveConfig } from '../src/core/config.js';
@@ -133,7 +133,7 @@ describe('createServer', () => {
 
   it('reconnects a needs_reconnect account and the next call uses the new token', async () => {
     await shutdown();
-    await boot(fakeProvider({ refresh: async () => { throw new Error('refresh falhou'); } }));
+    await boot(fakeProvider({ refresh: async () => { throw new CredentialsRejectedError('refresh falhou'); } }));
     await connect('pessoal');
     expect((await call('fake_get_me')).text).toContain('by tok-pessoal');
     await store.set(secretKey('fake', 'pessoal'), { kind: 'app', accessToken: 'tok-pessoal', expiresAt: Date.now() + 1000 });
@@ -199,6 +199,101 @@ describe('createServer', () => {
     expect(existsSync(file)).toBe(true);
     await call('allmymcp_remove', { service: 'fake', alias: 'pessoal' });
     expect(existsSync(file)).toBe(false);
+  });
+});
+
+describe('auth failures and token rotation', () => {
+  const statusLine = async () => (await call('allmymcp_list_accounts')).text;
+
+  it('a 401 with a token the provider still accepts does not flag the account', async () => {
+    await shutdown();
+    let verified = 0;
+    await boot(fakeProvider({ failAuthPrefix: 'tok-', verify: async () => { verified++; return true; } }));
+    await connect('pessoal');
+    const r = await call('fake_get_me');
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('401 Bad credentials');
+    expect(verified).toBe(1);
+    expect(await statusLine()).toContain('· ok ·');
+  });
+
+  it('a 401 confirmed by verify flags needs_reconnect', async () => {
+    await shutdown();
+    await boot(fakeProvider({ failAuthPrefix: 'tok-', verify: async () => false }));
+    await connect('pessoal');
+    expect((await call('fake_get_me')).text).toBe('A conta "pessoal" precisa ser reconectada: use allmymcp_connect.');
+    expect(await statusLine()).toContain('needs_reconnect');
+  });
+
+  it('a 401 when verify cannot reach the service returns an error and does not flag', async () => {
+    await shutdown();
+    await boot(fakeProvider({ failAuthPrefix: 'tok-', verify: async () => { throw new Error('sem rede'); } }));
+    await connect('pessoal');
+    const r = await call('fake_get_me');
+    expect(r).toEqual({ isError: true, text: 'Não foi possível confirmar as credenciais da conta "pessoal": sem rede' });
+    expect(await statusLine()).toContain('· ok ·');
+  });
+
+  it('a 401 after the secret changed restarts the child and retries once with the new secret', async () => {
+    await shutdown();
+    const key = secretKey('fake', 'pessoal');
+    let verified = 0;
+    let rotateOnGet = -1;
+    let gets = 0;
+    const realGet = store.get.bind(store);
+    // reads of the key: 1 refreshIfNeeded, 2 child spawn, 3 checkAuth -> another process stores a good token just before it
+    const patched: SecretStore = { ...store, get: async (k) => {
+      if (k === key && ++gets === rotateOnGet) await store.set(key, { kind: 'pat', accessToken: 'tok-good' });
+      return realGet(k);
+    } };
+    srv = createServer({ providers: [fakeProvider({ failAuthPrefix: 'bad-', verify: async () => { verified++; return false; } })], store: patched });
+    client = new Client({ name: 'test', version: '0.0.0' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await srv.server.connect(a);
+    await client.connect(b);
+    await store.set(key, { kind: 'pat', accessToken: 'bad-1' });
+    await saveConfig(addAccount(await loadConfig(), { service: 'fake', alias: 'pessoal', readOnly: false, login: 'pessoal' }));
+    await names(); // builds the catalog (spawns and caches); restart so the call below spawns again
+    await srv.close();
+    gets = 0;
+    rotateOnGet = 3;
+    const r = await call('fake_get_me');
+    expect(r.text).toContain('get_me by tok-good');
+    expect(verified).toBe(0);
+    expect(gets).toBeGreaterThanOrEqual(4);
+    expect(await statusLine()).toContain('· ok ·');
+  });
+
+  it('a secret rotated by another process restarts the child on the next call', async () => {
+    await connect('pessoal');
+    expect((await call('fake_get_me')).text).toContain('by tok-pessoal');
+    await store.set(secretKey('fake', 'pessoal'), { kind: 'pat', accessToken: 'tok-rotated' });
+    expect((await call('fake_get_me')).text).toContain('by tok-rotated');
+  });
+
+  it('a network error during refresh returns an error and does not flag', async () => {
+    await shutdown();
+    await boot(fakeProvider({ refresh: async () => { throw new Error('ETIMEDOUT'); } }));
+    await connect('pessoal');
+    await store.set(secretKey('fake', 'pessoal'), { kind: 'app', accessToken: 'tok-pessoal', expiresAt: Date.now() + 1000 });
+    expect(await call('fake_get_me')).toEqual({ isError: true, text: 'ETIMEDOUT' });
+    expect(await statusLine()).toContain('· ok ·');
+  });
+
+  it('bad_refresh_token after another process already rotated uses the new secret', async () => {
+    await shutdown();
+    const key = secretKey('fake', 'pessoal');
+    await boot(fakeProvider({
+      refresh: async () => {
+        // a outra instância renovou primeiro: o refresh token que temos já foi rotacionado
+        await store.set(key, { kind: 'app', accessToken: 'tok-other', expiresAt: Date.now() + 3_600_000 });
+        throw new CredentialsRejectedError('bad_refresh_token');
+      },
+    }));
+    await connect('pessoal');
+    await store.set(key, { kind: 'app', accessToken: 'tok-pessoal', expiresAt: Date.now() + 1000 });
+    expect((await call('fake_get_me')).text).toContain('by tok-other');
+    expect(await statusLine()).toContain('· ok ·');
   });
 });
 

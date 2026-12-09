@@ -2,7 +2,7 @@ import { addAccount, removeAccount, setLogin, setStatus } from '../../core/confi
 import type { Provider } from '../../core/provider.js';
 import { secretKey } from '../../core/secrets.js';
 import { githubClientIdRo, githubClientIdRw } from './app.js';
-import { fetchLogin, pollForToken, refreshToken, requestDeviceCode } from './auth.js';
+import { fetchLogin, pollForToken, refreshToken, requestDeviceCode, verifyToken } from './auth.js';
 import { ensureGithubBinary } from './binary.js';
 
 export interface GithubDeps {
@@ -116,6 +116,7 @@ export function createGithubProvider(deps: GithubDeps = {}): Provider {
     },
 
     refresh: (secret) => refreshToken(secret, f),
+    verify: (secret) => verifyToken(secret.accessToken, f),
   };
 }
 

@@ -1,3 +1,4 @@
+import { CredentialsRejectedError } from '../../core/provider.js';
 import type { StoredSecret } from '../../core/secrets.js';
 
 const DEVICE_URL = 'https://github.com/login/device/code';
@@ -120,11 +121,24 @@ export async function refreshToken(s: StoredSecret, f: typeof fetch = fetch): Pr
     refresh_token: s.refreshToken,
   });
   if (typeof d.access_token !== 'string') {
-    throw new GithubAuthError(
-      `Não foi possível renovar o token${typeof d.error === 'string' ? ` (${d.error})` : ''}. Reconecte a conta com allmymcp_connect.`,
-    );
+    const text = `Não foi possível renovar o token${typeof d.error === 'string' ? ` (${d.error})` : ''}. Reconecte a conta com allmymcp_connect.`;
+    // resposta OAuth com "error" (bad_refresh_token, invalid_grant...): o GitHub recusou; sem "error" não dá para afirmar
+    throw typeof d.error === 'string' ? new CredentialsRejectedError(text) : new GithubAuthError(text);
   }
   return toSecret(d, s.clientId, Date.now());
+}
+
+/** true se o token ainda vale; false só com HTTP 401. Erro de rede lança GithubAuthError. */
+export async function verifyToken(token: string, f: typeof fetch = fetch): Promise<boolean> {
+  let res: Response;
+  try {
+    res = await f(USER_URL, {
+      headers: { Accept: 'application/json', 'User-Agent': 'allmymcp', Authorization: `Bearer ${token}` },
+    });
+  } catch (e) {
+    throw new GithubAuthError(`Não foi possível falar com o GitHub (${e instanceof Error ? e.message : String(e)}).`);
+  }
+  return res.status !== 401;
 }
 
 export async function fetchLogin(token: string, f: typeof fetch = fetch): Promise<string> {

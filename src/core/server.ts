@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -5,13 +6,16 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@model
 import { buildCatalog, type ExposedTool } from './catalog.js';
 import { getAccounts, loadConfig, saveConfig, setStatus, type Config } from './config.js';
 import { ChildPool } from './pool.js';
-import type { Provider } from './provider.js';
+import { CredentialsRejectedError, type Provider } from './provider.js';
 import { Router } from './router.js';
-import { secretKey, type SecretStore } from './secrets.js';
+import { secretKey, type SecretStore, type StoredSecret } from './secrets.js';
 import { cacheDir, configDir } from './paths.js';
 import { MANAGEMENT_TOOLS, callManagementTool, isManagementTool } from '../management/tools.js';
 
 const REFRESH_MARGIN_MS = 5 * 60_000;
+
+const fingerprint = (s: StoredSecret) => createHash('sha256').update(s.accessToken).digest('hex');
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export interface AllMyMcpServer {
   server: Server;
@@ -25,6 +29,8 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
   let cfg!: Config;
   let catalog: ExposedTool[] = [];
   let signature = '';
+  // Impressão digital do segredo com que cada filho do pool subiu: outro processo pode renovar o token.
+  const spawnedWith = new Map<string, string>();
 
   const pool = new ChildPool(
     async (service, alias) => {
@@ -33,6 +39,7 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
       if (!account || !p) throw new Error(`Conta "${alias}" não encontrada em ${service}.`);
       const secret = await store.get(secretKey(service, alias));
       if (!secret) throw new Error(`Credenciais da conta "${alias}" não encontradas. Reconecte com allmymcp_connect.`);
+      spawnedWith.set(secretKey(service, alias), fingerprint(secret));
       return p.childSpec(account, secret, cfg);
     },
     { idleMs: opts.idleMs },
@@ -158,18 +165,48 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
     const p = provider(service);
     const run = (async () => {
       const secret = await store.get(key);
-      if (!p?.refresh || !secret?.expiresAt || secret.expiresAt - Date.now() >= REFRESH_MARGIN_MS) return;
-      try {
-        await store.set(key, await p.refresh(secret));
+      const spawned = spawnedWith.get(key);
+      if (secret && spawned !== undefined && spawned !== fingerprint(secret)) {
+        // o segredo mudou desde que o filho subiu (outro processo renovou ou a CLI reconectou)
+        spawnedWith.delete(key);
         await pool.restart(service, alias);
+      }
+      if (!p?.refresh || !secret?.expiresAt || secret.expiresAt - Date.now() >= REFRESH_MARGIN_MS) return;
+      let next: StoredSecret;
+      try {
+        next = await p.refresh(secret);
       } catch (e) {
+        // rede/timeout: só a chamada falha; a conta continua ok
+        if (!(e instanceof CredentialsRejectedError)) throw e;
+        const now = await store.get(key);
+        if (now && fingerprint(now) !== fingerprint(secret)) {
+          // outro processo já renovou (o GitHub rotaciona o refresh token): usa o segredo novo
+          await pool.restart(service, alias);
+          return;
+        }
         await pool.restart(service, alias).catch(() => {});
         await update((c) => setStatus(c, service, alias, 'needs_reconnect')).catch(() => {});
         throw e;
       }
+      await store.set(key, next);
+      await pool.restart(service, alias);
     })().finally(() => { refreshing.delete(key); });
     refreshing.set(key, run);
     return run;
+  }
+
+  async function checkAuth(service: string, alias: string): Promise<'retry' | 'valid' | 'invalid' | { error: string }> {
+    const key = secretKey(service, alias);
+    const secret = await store.get(key);
+    if (!secret) return 'invalid';
+    if (spawnedWith.get(key) !== fingerprint(secret)) return 'retry';
+    const p = provider(service);
+    if (!p?.verify) return 'invalid';
+    try {
+      return (await p.verify(secret)) ? 'valid' : 'invalid';
+    } catch (e) {
+      return { error: `Não foi possível confirmar as credenciais da conta "${alias}": ${errText(e)}` };
+    }
   }
 
   const router = new Router({
@@ -180,6 +217,7 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
     displayName: (service) => provider(service)?.displayName ?? service,
     services: () => providers.map((p) => p.id),
     refreshIfNeeded,
+    checkAuth,
   });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {

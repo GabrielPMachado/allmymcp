@@ -12,14 +12,23 @@ export interface ChildHandle {
 }
 
 export class ChildAuthError extends Error {
-  constructor(message = 'Child server reported an authentication failure') {
+  /** O resultado original do filho, para devolver quando a verificação mostrar que o token ainda vale. */
+  readonly result?: CallToolResult;
+  constructor(message = 'Child server reported an authentication failure', result?: CallToolResult) {
     super(message);
     this.name = 'ChildAuthError';
+    this.result = result;
   }
 }
 
-const AUTH_RE = /\b401\b|bad credentials/i;
-const BASE_ENV_KEYS = ['PATH', 'HOME', 'USERPROFILE', 'SystemRoot', 'APPDATA', 'TEMP', 'TMP'];
+// Só status HTTP 401 (": 401 ...", "401 Unauthorized") ou "Bad credentials"; um "401" solto pode ser
+// número de issue ou nome de repositório. O servidor ainda confirma com o provedor antes de marcar a conta.
+const AUTH_RE = /:\s401\b|\b401 Unauthorized\b|bad credentials/i;
+const BASE_ENV_KEYS = [
+  'PATH', 'HOME', 'USERPROFILE', 'SystemRoot', 'APPDATA', 'TEMP', 'TMP', 'TMPDIR',
+  // proxy e certificados corporativos
+  'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
+];
 
 /** Minimal safe base env: never forward the full parent env (other accounts' tokens). */
 function childEnv(extra: Record<string, string>): Record<string, string> {
@@ -53,7 +62,7 @@ export async function startChild(spec: ChildSpec): Promise<ChildHandle> {
       tools: () => tools,
       async call(name, args) {
         const r = (await client.callTool({ name, arguments: args })) as CallToolResult;
-        if (r.isError && AUTH_RE.test(textOf(r))) throw new ChildAuthError(textOf(r));
+        if (r.isError && AUTH_RE.test(textOf(r))) throw new ChildAuthError(textOf(r), r);
         return r;
       },
       async close() {

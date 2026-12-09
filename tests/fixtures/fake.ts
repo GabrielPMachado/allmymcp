@@ -14,6 +14,7 @@ export function fakeSpec(opts: {
   tools: { name: string; readOnly?: boolean }[];
   token: string;
   failAuth?: boolean;
+  errorText?: string;
   readOnlyFlag?: boolean;
 }): ChildSpec {
   const tsxEsm = pathToFileURL(require.resolve('tsx/esm')).href;
@@ -22,6 +23,7 @@ export function fakeSpec(opts: {
     FAKE_TOKEN: opts.token,
   };
   if (opts.failAuth) env.FAKE_FAIL_AUTH = '1';
+  if (opts.errorText !== undefined) env.FAKE_ERROR = opts.errorText;
   return {
     command: process.execPath,
     args: ['--import', tsxEsm, SERVER, ...(opts.readOnlyFlag ? ['--read-only'] : [])],

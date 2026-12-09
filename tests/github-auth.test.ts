@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { fetchLogin, pollForToken, refreshToken, requestDeviceCode } from '../src/providers/github/auth.js';
+import { fetchLogin, GithubAuthError, pollForToken, refreshToken, requestDeviceCode, verifyToken } from '../src/providers/github/auth.js';
+import { CredentialsRejectedError } from '../src/core/provider.js';
 
 type Call = { url: string; init: RequestInit };
 function fakeFetch(responses: unknown[]) {
@@ -96,6 +97,36 @@ describe('refreshToken', () => {
     )) as Error;
     expect(err.message).toContain('Reconecte');
     expect(err.message).not.toContain('SECRET');
+  });
+});
+
+describe('refreshToken error classification', () => {
+  const app = { kind: 'app' as const, accessToken: 'a', refreshToken: 'r', clientId: 'cid' };
+  it('an OAuth error response (bad_refresh_token) is CredentialsRejectedError', async () => {
+    const { f } = fakeFetch([{ error: 'bad_refresh_token' }]);
+    await expect(refreshToken(app, f)).rejects.toBeInstanceOf(CredentialsRejectedError);
+  });
+  it('a network failure is not CredentialsRejectedError', async () => {
+    const { f } = fakeFetch([new Error('ECONNRESET')]);
+    const err = await refreshToken(app, f).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(GithubAuthError);
+    expect(err).not.toBeInstanceOf(CredentialsRejectedError);
+  });
+});
+
+describe('verifyToken', () => {
+  const status = (code: number) => (async () => new Response('{}', { status: code })) as unknown as typeof fetch;
+  it('is false only on HTTP 401', async () => {
+    expect(await verifyToken('t', status(401))).toBe(false);
+    expect(await verifyToken('t', status(200))).toBe(true);
+    expect(await verifyToken('t', status(403))).toBe(true);
+    expect(await verifyToken('t', status(500))).toBe(true);
+  });
+  it('throws on network errors without leaking the token', async () => {
+    const { f } = fakeFetch([new Error('ENOTFOUND')]);
+    const err = (await verifyToken('SECRETTOK', f).then(() => null, (e: unknown) => e)) as Error;
+    expect(err).toBeInstanceOf(GithubAuthError);
+    expect(err.message).not.toContain('SECRETTOK');
   });
 });
 
