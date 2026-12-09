@@ -1,0 +1,8 @@
+{
+  "name": "allmymcp",
+  "description": "All your accounts, one MCP. Use several accounts of the same service (GitHub first) from Claude.",
+  "version": "0.1.0",
+  "author": { "name": "Demonity" },
+  "license": "MIT",
+  "keywords": ["mcp", "github", "accounts", "multi-account"]
+}

@@ -1,0 +1,21 @@
+{
+  "manifest_version": "0.3",
+  "name": "allmymcp",
+  "display_name": "AllMyMCP",
+  "version": "0.0.0",
+  "description": "All your accounts, one MCP. Use várias contas do mesmo serviço (por exemplo, GitHub pessoal e de trabalho) no Claude, conectando tudo pelo chat.",
+  "author": { "name": "Demonity" },
+  "license": "MIT",
+  "server": {
+    "type": "node",
+    "entry_point": "server/cli/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/cli/index.js", "serve"]
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": { "node": ">=20" }
+  }
+}

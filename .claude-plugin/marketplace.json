@@ -1,0 +1,13 @@
+{
+  "name": "allmymcp",
+  "description": "All your accounts, one MCP.",
+  "owner": { "name": "Demonity" },
+  "plugins": [
+    {
+      "name": "allmymcp",
+      "description": "All your accounts, one MCP. Use several accounts of the same service (GitHub first) from Claude.",
+      "source": "./plugin",
+      "author": { "name": "Demonity" }
+    }
+  ]
+}

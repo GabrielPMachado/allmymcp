@@ -1,0 +1,58 @@
+{
+  "name": "allmymcp",
+  "version": "0.1.0",
+  "description": "All your accounts, one MCP.",
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit",
+    "build:mcpb": "tsx scripts/build-mcpb.ts"
+  },
+  "keywords": [
+    "mcp",
+    "claude",
+    "multi-account",
+    "github"
+  ],
+  "author": "Demonity",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GabrielPMachado/allmymcp.git"
+  },
+  "homepage": "https://github.com/GabrielPMachado/allmymcp#readme",
+  "bugs": {
+    "url": "https://github.com/GabrielPMachado/allmymcp/issues"
+  },
+  "dependencies": {
+    "@inquirer/password": "^6.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@napi-rs/keyring": "^2.1.2",
+    "adm-zip": "^0.6.1",
+    "commander": "^15.1.0",
+    "tar": "^8.1.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "^2.1.2",
+    "@types/adm-zip": "^0.5.8",
+    "@types/node": "^26.6.11",
+    "execa": "^10.2.1",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "bin": {
+    "allmymcp": "dist/cli/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "dist",
+    "!dist/*.mcpb",
+    "!dist/mcpb-staging"
+  ]
+}
