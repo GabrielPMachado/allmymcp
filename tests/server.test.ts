@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createServer, type AllMyMcpServer } from '../src/core/server.js';
-import { createSecretStore, defaultKeychain, secretKey, type SecretStore } from '../src/core/secrets.js';
+import { createSecretStore, defaultKeychain, dynamicSecretStore, secretKey, type KeychainLike, type SecretStore } from '../src/core/secrets.js';
 import { CredentialsRejectedError, type Provider } from '../src/core/provider.js';
 import { cacheDir } from '../src/core/paths.js';
 import { existsSync } from 'node:fs';
@@ -199,6 +199,24 @@ describe('createServer', () => {
     expect(existsSync(file)).toBe(true);
     await call('allmymcp_remove', { service: 'fake', alias: 'pessoal' });
     expect(existsSync(file)).toBe(false);
+  });
+});
+
+describe('secret store resolved per operation (I5)', () => {
+  it('a server started without keychain or file secrets reads secrets.json after doctor --allow-file-secrets', async () => {
+    await shutdown();
+    const noKeychain: KeychainLike = { available: async () => false, get: async () => null, set: async () => {}, delete: async () => {} };
+    store = dynamicSecretStore({ allowFileSecrets: async () => (await loadConfig()).allowFileSecrets, keychain: noKeychain });
+    await boot(fakeProvider());
+    expect(await names()).toEqual(MGMT);
+    // doctor --allow-file-secrets + add --pat, in another process
+    const cfg = { ...(await loadConfig()), allowFileSecrets: true };
+    await (await createSecretStore({ allowFileSecrets: true, keychain: noKeychain })).set(secretKey('fake', 'ext'), { kind: 'pat', accessToken: 'tok-file' });
+    await saveConfig(addAccount(cfg, { service: 'fake', alias: 'ext', readOnly: false, login: 'ext' }));
+    expect((await call('fake_get_me')).text).toContain('by tok-file');
+    // and it can now write (e.g. a refreshed token)
+    await store.set(secretKey('fake', 'ext'), { kind: 'pat', accessToken: 'tok-file2' });
+    expect((await call('fake_get_me')).text).toContain('by tok-file2');
   });
 });
 

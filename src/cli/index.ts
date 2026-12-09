@@ -10,7 +10,14 @@ import {
   type Config,
 } from '../core/config.js';
 import { createServer } from '../core/server.js';
-import { createSecretStore, defaultKeychain, secretKey, type SecretStore, type StoredSecret } from '../core/secrets.js';
+import {
+  createSecretStore,
+  defaultKeychain,
+  dynamicSecretStore,
+  secretKey,
+  type SecretStore,
+  type StoredSecret,
+} from '../core/secrets.js';
 import { checkSecret, finishAddGithub, planAddGithub } from './add.js';
 import { formatAccounts } from '../management/tools.js';
 import { allProviders } from '../providers/index.js';
@@ -38,8 +45,12 @@ function guarded<A extends unknown[]>(fn: (...args: A) => Promise<void>): (...ar
 
 // Nada além do protocolo MCP pode ir para o stdout aqui: diagnósticos vão para o stderr.
 async function serve(): Promise<void> {
-  const cfg = await loadConfig();
-  const store = await openStore(cfg);
+  await loadConfig(); // config inválida: falha já na partida
+  // resolvido a cada operação: um `doctor --allow-file-secrets` posterior vale sem reiniciar o servidor
+  const store = dynamicSecretStore({
+    allowFileSecrets: async () => (await loadConfig()).allowFileSecrets,
+    keychain: defaultKeychain(),
+  });
   const app = createServer({ providers: allProviders(), store });
   const transport = new StdioServerTransport();
   let closing = false;

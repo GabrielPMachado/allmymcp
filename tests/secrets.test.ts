@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  createSecretStore, secretKey, defaultKeychain, osKeychain, NoSecretStoreError,
+  createSecretStore, dynamicSecretStore, secretKey, defaultKeychain, osKeychain, NoSecretStoreError,
   type KeychainLike, type StoredSecret,
 } from '../src/core/secrets.js';
 
@@ -90,5 +90,33 @@ describe('secrets', () => {
     expect(JSON.parse(await readFile(join(dir, 'secrets.json'), 'utf8'))).toEqual({ 'github/a': secret });
     const refusing = await createSecretStore({ allowFileSecrets: false, keychain: broken });
     await expect(refusing.set('github/a', secret)).rejects.toThrow(NoSecretStoreError);
+  });
+
+  it('the refusing store still reads an existing secrets.json', async () => {
+    await (await createSecretStore({ allowFileSecrets: true, keychain: fakeKeychain(false) })).set('github/a', secret);
+    const refusing = await createSecretStore({ allowFileSecrets: false, keychain: fakeKeychain(false) });
+    expect(await refusing.get('github/a')).toEqual(secret);
+    expect(await refusing.get('github/b')).toBeNull();
+    await expect(refusing.set('github/b', secret)).rejects.toThrow(NoSecretStoreError);
+  });
+
+  it('dynamicSecretStore re-reads allowFileSecrets on every operation', async () => {
+    let allow = false;
+    const store = dynamicSecretStore({ allowFileSecrets: async () => allow, keychain: fakeKeychain(false) });
+    await expect(store.set('github/a', secret)).rejects.toThrow(NoSecretStoreError);
+    allow = true;
+    await store.set('github/a', secret);
+    expect(await store.get('github/a')).toEqual(secret);
+  });
+
+  it('dynamicSecretStore uses the keychain once it becomes available', async () => {
+    const kc = fakeKeychain(false);
+    let up = false;
+    kc.available = async () => up;
+    const store = dynamicSecretStore({ allowFileSecrets: async () => false, keychain: kc });
+    await expect(store.set('github/a', secret)).rejects.toThrow(NoSecretStoreError);
+    up = true;
+    await store.set('github/a', secret);
+    expect(kc.data.get('github/a')).toBe(JSON.stringify(secret));
   });
 });

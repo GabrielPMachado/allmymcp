@@ -140,8 +140,9 @@ function fileStore(): SecretStore {
   };
 }
 
+// Sem cofre e sem permissão para arquivo: não grava, mas lê um secrets.json que já exista.
 const refusingStore: SecretStore = {
-  get: async () => null,
+  get: (key) => fileStore().get(key),
   set: async () => { throw new NoSecretStoreError(); },
   delete: async () => {},
 };
@@ -153,4 +154,25 @@ export async function createSecretStore(opts: {
   const kc = opts.keychain ?? defaultKeychain();
   if (await kc.available()) return keychainStore(kc);
   return opts.allowFileSecrets ? fileStore() : refusingStore;
+}
+
+/**
+ * Cofre que decide a cada operação (para o `serve`, que vive mais que um `doctor --allow-file-secrets`):
+ * relê allowFileSecrets e testa o cofre do sistema enquanto ele não tiver respondido que está disponível.
+ */
+export function dynamicSecretStore(opts: {
+  allowFileSecrets: () => Promise<boolean>;
+  keychain?: KeychainLike;
+}): SecretStore {
+  const kc = opts.keychain ?? defaultKeychain();
+  let keychainOk = false;
+  const current = async (): Promise<SecretStore> => {
+    if (keychainOk || (keychainOk = await kc.available())) return keychainStore(kc);
+    return (await opts.allowFileSecrets()) ? fileStore() : refusingStore;
+  };
+  return {
+    get: async (key) => (await current()).get(key),
+    set: async (key, v) => (await current()).set(key, v),
+    delete: async (key) => (await current()).delete(key),
+  };
 }
