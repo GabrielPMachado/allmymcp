@@ -77,7 +77,9 @@ export function createGithubProvider(deps: GithubDeps = {}): Provider {
             return c;
           });
           if (verdict === 'mismatch') {
-            warn(`a conta "${alias}" é de @${oldLogin}, mas o login autorizado foi @${login}; nada foi alterado.`);
+            const text = `a conta "${alias}" é de @${oldLogin}, mas o login autorizado foi @${login}; nada foi alterado.`;
+            warn(text);
+            ctx.reportFailure?.(text);
             return;
           }
           if (verdict !== 'go') return;
@@ -96,16 +98,24 @@ export function createGithubProvider(deps: GithubDeps = {}): Provider {
         } catch (e) {
           if (e instanceof Superseded || !isCurrent()) return;
           warn(`falha ao conectar "${alias}" no GitHub: ${msg(e)}`);
+          ctx.reportFailure?.(msg(e));
+          // Só apaga o segredo se esta limpeza removeu a conta pendente: a CLI pode ter adicionado a conta
+          // (com outro segredo) enquanto o código esperava.
+          let removed = false;
           try {
             await ctx.update((c) => {
+              removed = false;
               const acc = c.accounts.find((x) => x.service === 'github' && x.alias === alias);
               if (!isCurrent() || !acc || acc.status !== 'pending') return c;
-              return ctx.reconnect ? setStatus(c, 'github', alias, 'needs_reconnect') : removeAccount(c, 'github', alias);
+              if (ctx.reconnect) return setStatus(c, 'github', alias, 'needs_reconnect');
+              removed = true;
+              return removeAccount(c, 'github', alias);
             });
           } catch (e2) {
+            removed = false;
             warn(`falha ao limpar a conta "${alias}": ${msg(e2)}`);
           }
-          if (!ctx.reconnect && isCurrent()) await ctx.store.delete(secretKey('github', alias)).catch(() => {});
+          if (removed) await ctx.store.delete(secretKey('github', alias)).catch(() => {});
         }
       };
       void finish();

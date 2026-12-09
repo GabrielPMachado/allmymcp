@@ -202,6 +202,35 @@ describe('createServer', () => {
   });
 });
 
+describe('connect failures (I6)', () => {
+  it('list_accounts shows a background connect failure until the next connect', async () => {
+    await shutdown();
+    const base = fakeProvider();
+    let fail = true;
+    await boot({
+      ...base,
+      async connect(alias, readOnly, ctx) {
+        if (!fail) return base.connect(alias, readOnly, ctx);
+        await ctx.update((c) => addAccount(c, { service: 'fake', alias, readOnly, status: 'pending' }));
+        setTimeout(() => {
+          ctx.reportFailure?.('O código expirou. Peça uma nova conexão com allmymcp_connect.');
+          void ctx.update((c) => removeAccount(c, 'fake', alias));
+        }, 10);
+        return { message: 'abra a URL' };
+      },
+    });
+    await connect('pessoal');
+    await waitFor(() => changed > 0);
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await call('allmymcp_list_accounts')).text).toBe(
+      'Nenhuma conta conectada.\nfake · pessoal · falhou: O código expirou. Peça uma nova conexão com allmymcp_connect.',
+    );
+    fail = false;
+    await connect('pessoal');
+    expect((await call('allmymcp_list_accounts')).text).toBe('fake · pessoal (padrão) · escrita · ok · @pessoal');
+  });
+});
+
 describe('auth failures and token rotation', () => {
   const statusLine = async () => (await call('allmymcp_list_accounts')).text;
 

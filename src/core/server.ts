@@ -178,6 +178,7 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
   ready.catch(() => {}); // o erro aparece nos handlers
 
   const refreshing = new Map<string, Promise<void>>();
+  const connectFailures = new Map<string, string>();
 
   function refreshIfNeeded(service: string, alias: string): Promise<void> {
     const key = secretKey(service, alias);
@@ -252,7 +253,7 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
     const { name, arguments: args = {} } = req.params;
     await syncFromDisk(); // a CLI pode ter mudado contas ou a padrão desde a última leitura
     if (isManagementTool(name)) {
-      return callManagementTool(name, args, { providers, store, pool, getConfig: () => cfg, update });
+      return callManagementTool(name, args, { providers, store, pool, getConfig: () => cfg, update, connectFailures });
     }
     return router.call(name, args);
   });

@@ -10,6 +10,11 @@ export interface ManagementDeps {
   pool: ChildPool;
   getConfig: () => Config;
   update: (f: (c: Config) => Config) => Promise<void>;
+  /**
+   * Falhas do último allmymcp_connect por "<serviço>/<apelido>" (só em memória, sem segredos). Aparecem em
+   * allmymcp_list_accounts até o próximo connect desse apelido, ou até a conta ficar ok.
+   */
+  connectFailures?: Map<string, string>;
 }
 
 const text = (t: string, isError = false): CallToolResult => ({
@@ -77,7 +82,16 @@ export async function callManagementTool(
   args: Record<string, unknown>,
   deps: ManagementDeps,
 ): Promise<CallToolResult> {
-  if (name === 'allmymcp_list_accounts') return text(formatAccounts(deps.getConfig()));
+  if (name === 'allmymcp_list_accounts') {
+    const cfg = deps.getConfig();
+    const lines = [formatAccounts(cfg)];
+    for (const [key, message] of deps.connectFailures ?? []) {
+      const [service, alias] = key.split('/') as [string, string];
+      if (getAccounts(cfg, service).find((a) => a.alias === alias)?.status === 'ok') continue;
+      lines.push(`${service} · ${alias} · falhou: ${message}`);
+    }
+    return text(lines.join('\n'));
+  }
 
   const { service, alias } = args;
   if (typeof service !== 'string' || typeof alias !== 'string') {
@@ -95,10 +109,13 @@ export async function callManagementTool(
       if (existing && existing.status !== 'needs_reconnect' && existing.status !== 'pending') {
         return text(`Já existe uma conta "${alias}" em ${service}.`, true);
       }
+      const key = secretKey(service, alias);
+      deps.connectFailures?.delete(key);
       const start = await provider.connect(alias, existing ? existing.readOnly : args.read_only === true, {
         store: deps.store,
         update: deps.update,
         reconnect: existing !== undefined,
+        reportFailure: (message) => { deps.connectFailures?.set(key, message); },
       });
       return text(start.message);
     }

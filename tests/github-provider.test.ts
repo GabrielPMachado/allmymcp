@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createGithubProvider } from '../src/providers/github/provider.js';
 import { allProviders } from '../src/providers/index.js';
-import { removeAccount, type Account, type Config } from '../src/core/config.js';
+import { removeAccount, setLogin, setStatus, type Account, type Config } from '../src/core/config.js';
 import { secretKey, type SecretStore, type StoredSecret } from '../src/core/secrets.js';
 
 const empty = (): Config => ({ version: 1, allowFileSecrets: false, defaults: {}, accounts: [], services: {} });
@@ -17,10 +17,11 @@ function memStore() {
   return { store, m };
 }
 
-function ctxFor(cfg: { c: Config }, store: SecretStore, reconnect = false) {
+function ctxFor(cfg: { c: Config }, store: SecretStore, reconnect = false, failures: string[] = []) {
   return {
     store,
     reconnect,
+    reportFailure: (m: string) => { failures.push(m); },
     update: async (f: (c: Config) => Config) => { cfg.c = f(cfg.c); },
   };
 }
@@ -201,5 +202,53 @@ describe('github provider', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(cfg.c.accounts).toEqual([]);
     expect(m.size).toBe(0);
+  });
+
+  it('an abandoned device flow does not delete a PAT the CLI added meanwhile (I3)', async () => {
+    const { store, m } = memStore();
+    const cfg = { c: empty() };
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const f = (async (url: string) => {
+      if (url.endsWith('/login/device/code')) return json({ device_code: 'dc', user_code: 'A', verification_uri: 'https://github.com/login/device', interval: 5, expires_in: 900 });
+      if (url.endsWith('/login/oauth/access_token')) { await gate; return json({ error: 'expired_token' }); }
+      return json({ login: 'octocat' });
+    }) as unknown as typeof fetch;
+    const p = createGithubProvider({ fetch: f, sleep: async () => {} });
+    await p.connect('x', false, ctxFor(cfg, store));
+    expect(cfg.c.accounts[0]).toMatchObject({ status: 'pending' });
+    // `npx -y allmymcp add github x --pat` while the code is still waiting
+    m.set(secretKey('github', 'x'), { kind: 'pat', accessToken: 'PAT' });
+    cfg.c = setLogin(setStatus(cfg.c, 'github', 'x', 'ok'), 'github', 'x', 'octocat');
+    release();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(cfg.c.accounts).toHaveLength(1);
+    expect(cfg.c.accounts[0]).toMatchObject({ status: 'ok', login: 'octocat' });
+    expect(m.get(secretKey('github', 'x'))).toEqual({ kind: 'pat', accessToken: 'PAT' });
+  });
+
+  it('reports background failures through ctx.reportFailure (I6)', async () => {
+    const { store } = memStore();
+    const cfg = { c: empty() };
+    const failures: string[] = [];
+    const p = createGithubProvider({ fetch: scripted([{ error: 'access_denied' }]), sleep: async () => {} });
+    await p.connect('x', false, ctxFor(cfg, store, false, failures));
+    await until(() => failures.length > 0);
+    expect(failures).toEqual(['A autorização foi negada no GitHub.']);
+  });
+
+  it('reports a login mismatch on reconnect (R15) through ctx.reportFailure', async () => {
+    const { store } = memStore();
+    const cfg = { c: { ...empty(), accounts: [{ ...acct(false), alias: 'x', status: 'needs_reconnect' as const, login: 'someone-else' }] } };
+    const failures: string[] = [];
+    const p = createGithubProvider({ fetch: scripted([{ access_token: 'NEW', expires_in: 10 }]), sleep: async () => {} });
+    await p.connect('x', false, ctxFor(cfg, store, true, failures));
+    await until(() => failures.length > 0);
+    expect(failures).toEqual(['a conta "x" é de @someone-else, mas o login autorizado foi @octocat; nada foi alterado.']);
+  });
+
+  it('exposes verify (GET /user)', async () => {
+    const p = createGithubProvider({ fetch: scripted([]) });
+    expect(await p.verify!({ kind: 'pat', accessToken: 't' })).toBe(true);
   });
 });
