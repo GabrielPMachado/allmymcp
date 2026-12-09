@@ -25,6 +25,13 @@ describe('docs', () => {
     expect(read(f)).toContain('npm i -g allmymcp');
   });
 
+  it.each(READMES)('%s security notes name npm and GitHub Releases as the only network use', (f) => {
+    const t = read(f);
+    expect(t).toContain('`npx`');
+    expect(t).toContain('GitHub Releases');
+    expect(t).not.toMatch(/Nothing is sent anywhere except to GitHub|Nada é enviado a lugar nenhum além do GitHub/);
+  });
+
   it('the READMEs link to each other', () => {
     expect(read('README.md')).toContain('README.pt-BR.md');
     expect(read('README.pt-BR.md')).toContain('README.md');

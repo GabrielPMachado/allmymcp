@@ -89,7 +89,7 @@ Verifica o Node, o cofre de segredos, o binário `github-mcp-server` e as creden
 
 ## Solução de problemas
 
-- **Os repositórios de uma organização não aparecem.** A organização provavelmente exige aprovação de apps. Peça a um dono da organização para aprovar o GitHub App do AllMyMCP, ou dispense o app: crie um **token de acesso pessoal fine-grained** (dono: a organização, com o acesso aos repositórios que você precisa) e rode `npx -y allmymcp add github <apelido> --pat`.
+- **Os repositórios de uma organização não aparecem.** Se você conectou pelo login por código (o GitHub App do AllMyMCP), a organização provavelmente exige aprovação de apps. Peça a um dono da organização para aprovar o GitHub App do AllMyMCP, ou dispense o app: crie um **token de acesso pessoal fine-grained** (dono: a organização, com o acesso aos repositórios que você precisa) e rode `npx -y allmymcp add github <apelido> --pat`.
 - **Linux sem cofre (headless, WSL, containers).** Por padrão o AllMyMCP recusa salvar segredos. Rode `npx -y allmymcp doctor --allow-file-secrets` para guardá-los em `secrets.json` com permissão `0600`.
 - **"A conta ... precisa ser reconectada".** O token expirou ou foi revogado. Peça ao Claude para chamar `allmymcp_connect` de novo com o mesmo serviço e apelido (mantém a configuração de só leitura), ou rode `npx -y allmymcp remove github <apelido>` e depois `npx -y allmymcp add github <apelido>`.
 - **Sem internet ou download do `github-mcp-server` bloqueado.** Instale-o você mesmo e defina `ALLMYMCP_GITHUB_MCP_BIN` com o caminho.
@@ -101,7 +101,7 @@ A configuração fica em `$XDG_CONFIG_HOME/allmymcp` ou `~/.config/allmymcp` (Li
 
 - Os tokens ficam no cofre do sistema. O arquivo só existe se você autorizar com `--allow-file-secrets`.
 - Token nunca é argumento de ferramenta nem é impresso. PAT só é digitado no terminal, num prompt oculto.
-- Nada é enviado a lugar nenhum além do GitHub (e o download do binário oficial `github-mcp-server` nos Releases dele, com versão fixada e checksum conferido).
+- A rede só é usada para o npm (o `npx` baixa o pacote `allmymcp`) e para o GitHub: a API e o login do GitHub, mais o download do binário oficial `github-mcp-server` nos GitHub Releases dele (versão fixada e checksum conferido).
 - Os toolsets padrão do GitHub são `repos,issues,pull_requests,users`.
 
 ## Roadmap

@@ -37,3 +37,20 @@ describe('plugin files', () => {
       expect(s).toContain(k);
   });
 });
+
+describe('package.json metadata (M7)', () => {
+  const p = JSON.parse(read('package.json'));
+  it('has no npm-init leftovers and real author/keywords', () => {
+    expect(p.directories).toBeUndefined();
+    expect(p.author).toBe('Demonity');
+    expect(p.keywords).toEqual(['mcp', 'claude', 'multi-account', 'github']);
+  });
+  it('points at the GitHub repo', () => {
+    expect(p.repository).toEqual({ type: 'git', url: 'git+https://github.com/GabrielPMachado/allmymcp.git' });
+    expect(p.homepage).toBe('https://github.com/GabrielPMachado/allmymcp#readme');
+    expect(p.bugs).toEqual({ url: 'https://github.com/GabrielPMachado/allmymcp/issues' });
+  });
+  it('publishes dist without the .mcpb bundle or its staging dir', () => {
+    expect(p.files).toEqual(['dist', '!dist/*.mcpb', '!dist/mcpb-staging']);
+  });
+});

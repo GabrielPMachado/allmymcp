@@ -2,18 +2,28 @@
   "name": "allmymcp",
   "version": "0.1.0",
   "description": "All your accounts, one MCP.",
-  "directories": {
-    "doc": "docs"
-  },
   "scripts": {
     "build": "tsup",
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc --noEmit",
     "build:mcpb": "tsx scripts/build-mcpb.ts"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "mcp",
+    "claude",
+    "multi-account",
+    "github"
+  ],
+  "author": "Demonity",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GabrielPMachado/allmymcp.git"
+  },
+  "homepage": "https://github.com/GabrielPMachado/allmymcp#readme",
+  "bugs": {
+    "url": "https://github.com/GabrielPMachado/allmymcp/issues"
+  },
   "dependencies": {
     "@inquirer/password": "^6.0.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -41,6 +51,8 @@
     "node": ">=20"
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/*.mcpb",
+    "!dist/mcpb-staging"
   ]
 }

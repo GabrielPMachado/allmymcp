@@ -89,7 +89,7 @@ Checks Node, the secret store, the `github-mcp-server` binary, and each account'
 
 ## Troubleshooting
 
-- **Repositories of an organization do not appear.** The organization probably requires approval for apps. Ask an organization owner to approve the AllMyMCP GitHub App, or skip the app: create a **fine-grained personal access token** (owner: the organization, with the repository access you need) and run `npx -y allmymcp add github <alias> --pat`.
+- **Repositories of an organization do not appear.** If you connected with device login (the AllMyMCP GitHub App), the organization probably requires approval for apps. Ask an organization owner to approve the AllMyMCP GitHub App, or skip the app: create a **fine-grained personal access token** (owner: the organization, with the repository access you need) and run `npx -y allmymcp add github <alias> --pat`.
 - **Linux without a keychain (headless, WSL, containers).** AllMyMCP refuses to save secrets by default. Run `npx -y allmymcp doctor --allow-file-secrets` to store them in `secrets.json` with `0600` permissions.
 - **"A conta ... precisa ser reconectada".** The token expired or was revoked. Ask Claude to call `allmymcp_connect` again with the same service and alias (it keeps the read-only setting), or run `npx -y allmymcp add github <alias>` after `npx -y allmymcp remove github <alias>`.
 - **Offline or blocked download of `github-mcp-server`.** Install it yourself and set `ALLMYMCP_GITHUB_MCP_BIN` to its path.
@@ -101,7 +101,7 @@ Config lives in `$XDG_CONFIG_HOME/allmymcp` or `~/.config/allmymcp` (Linux/macOS
 
 - Tokens go in the system keychain. The file fallback exists only if you opt in with `--allow-file-secrets`.
 - Tokens are never tool arguments and never printed. PATs are entered only in the terminal, in a hidden prompt.
-- Nothing is sent anywhere except to GitHub (and the download of the official `github-mcp-server` binary from its GitHub Releases, version pinned and checksum-verified).
+- Network access goes only to npm (`npx` downloads the `allmymcp` package) and GitHub: the GitHub API and login, plus the download of the official `github-mcp-server` binary from its GitHub Releases (version pinned and checksum-verified).
 - The default GitHub toolsets are `repos,issues,pull_requests,users`.
 
 ## Roadmap
