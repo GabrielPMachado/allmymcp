@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -14,6 +14,12 @@ describe('config', () => {
   let dir: string;
   beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'allmymcp-')); process.env.ALLMYMCP_HOME = dir; });
   afterEach(async () => { delete process.env.ALLMYMCP_HOME; await rm(dir, { recursive: true, force: true }); });
+
+  it.skipIf(process.platform === 'win32')('saveConfig creates the config dir with mode 0700', async () => {
+    process.env.ALLMYMCP_HOME = join(dir, 'nested', 'allmymcp');
+    await saveConfig(empty());
+    expect((await stat(process.env.ALLMYMCP_HOME)).mode & 0o777).toBe(0o700);
+  });
 
   it('rejects invalid aliases', () => {
     expect(() => addAccount(empty(), acc('github', 'Trabalho'))).toThrow(ConfigError);

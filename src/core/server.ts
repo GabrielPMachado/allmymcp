@@ -61,7 +61,7 @@ export function createServer(opts: { providers: Provider[]; store: SecretStore; 
     const pick = (list: typeof active) => list.find((a) => a.alias === def) ?? [...list].sort((a, b) => a.alias.localeCompare(b.alias))[0];
     const account = (writable.length ? pick(writable) : pick(active))!;
     const tools = (await pool.get(service, account.alias)).tools();
-    await mkdir(cacheDir(), { recursive: true });
+    await mkdir(cacheDir(), { recursive: true, mode: 0o700 });
     const entry: ToolsCache = { builtFromReadOnly: account.readOnly, tools };
     await writeFile(cachePath(service), JSON.stringify(entry), 'utf8');
     return tools;

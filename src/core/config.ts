@@ -61,7 +61,7 @@ export async function loadConfig(): Promise<Config> {
 
 export async function saveConfig(c: Config): Promise<void> {
   const dir = configDir();
-  await mkdir(dir, { recursive: true });
+  await mkdir(dir, { recursive: true, mode: 0o700 }); // secrets.json pode morar aqui
   const target = configPath();
   const tmp = `${target}.${process.pid}.tmp`;
   await writeFile(tmp, JSON.stringify(c, null, 2) + '\n', 'utf8');

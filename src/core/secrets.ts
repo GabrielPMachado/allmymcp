@@ -116,7 +116,7 @@ function fileStore(): SecretStore {
     }
   };
   const write = async (data: Record<string, StoredSecret>): Promise<void> => {
-    await mkdir(configDir(), { recursive: true });
+    await mkdir(configDir(), { recursive: true, mode: 0o700 });
     const tmp = `${path()}.${process.pid}.tmp`;
     await writeFile(tmp, JSON.stringify(data, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
     await chmod(tmp, 0o600);

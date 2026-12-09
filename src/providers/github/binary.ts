@@ -110,7 +110,7 @@ async function get(fetchImpl: typeof fetch, name: string, timeoutMs: number): Pr
 }
 
 async function download(a: DownloadArgs): Promise<string> {
-  await mkdir(a.dir, { recursive: true });
+  await mkdir(a.dir, { recursive: true, mode: 0o700 });
   const tmp = await mkdtemp(join(a.dir, '.part-'));
   try {
     const checksums = (await get(a.fetchImpl, CHECKSUMS_NAME, 30_000)).toString('utf8');

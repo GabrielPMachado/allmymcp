@@ -92,6 +92,12 @@ describe('secrets', () => {
     await expect(refusing.set('github/a', secret)).rejects.toThrow(NoSecretStoreError);
   });
 
+  it.skipIf(process.platform === 'win32')('the file store creates the config dir with mode 0700', async () => {
+    process.env.ALLMYMCP_HOME = join(dir, 'nested', 'allmymcp');
+    await (await createSecretStore({ allowFileSecrets: true, keychain: fakeKeychain(false) })).set('github/a', secret);
+    expect((await stat(process.env.ALLMYMCP_HOME)).mode & 0o777).toBe(0o700);
+  });
+
   it('the refusing store still reads an existing secrets.json', async () => {
     await (await createSecretStore({ allowFileSecrets: true, keychain: fakeKeychain(false) })).set('github/a', secret);
     const refusing = await createSecretStore({ allowFileSecrets: false, keychain: fakeKeychain(false) });
