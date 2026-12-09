@@ -16,10 +16,13 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@napi-rs/keyring": "^2.1.2",
+    "adm-zip": "^0.6.1",
     "commander": "^15.1.0",
+    "tar": "^8.1.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/adm-zip": "^0.5.8",
     "@types/node": "^26.6.11",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15",
